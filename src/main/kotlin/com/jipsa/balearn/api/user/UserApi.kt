@@ -8,6 +8,7 @@ import com.jipsa.balearn.common.dto.File
 import com.jipsa.balearn.domain.user.User
 import com.jipsa.balearn.domain.user.UserId
 import com.jipsa.balearn.domain.user.UserService
+import com.jipsa.balearn.domain.user.exception.CustomUserException
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.multipart.MultipartFile
 
@@ -26,9 +27,13 @@ class UserApi(
 
     @GetMapping("/{userId}")
     fun getUser(
-        @PathVariable userId: Long
+        @PathVariable userId: Long,
+        @CurrentUser user: User
     ): ApiResponse<UserResponse> {
-        return ApiResponse.success(UserResponse.from(userService.readUser(UserId(userId))))
+        if (user.id != UserId(userId)) {
+            throw CustomUserException.UserNotFoundException
+        }
+        return me(user)
     }
 
     @DeleteMapping("/me")
