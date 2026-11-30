@@ -34,7 +34,7 @@ class JwtInterceptor(
             }
 
             // JWT 검증
-            jwtValidator.validateToken(token)
+            jwtValidator.validateAccessToken(token)
             jwtValidator.isLogout(token)
             val userId = jwtProvider.getUserIdFromToken(token)
             val user = userReader.read(userId)

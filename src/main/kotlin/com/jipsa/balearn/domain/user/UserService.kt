@@ -65,7 +65,7 @@ class UserService(
 
     fun logoutUser(response: HttpServletResponse, request: HttpServletRequest, userId: UserId) {
         val accessToken = jwtValidator.resolveToken(request) ?: throw CustomJwtException.JwtNotFountException
-        jwtValidator.validateToken(accessToken)
+        jwtValidator.validateAccessToken(accessToken)
         tokenAppender.appendBlackListToken(response, userId, accessToken, jwtProvider.getExpiration(accessToken))
         tokenDeleter.deleteRefreshToken(response, userId)
         tokenDeleter.deleteLoginToken(response, userId)

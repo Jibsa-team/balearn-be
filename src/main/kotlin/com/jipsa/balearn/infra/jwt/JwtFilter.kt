@@ -29,7 +29,7 @@ class JwtFilter(
         }
 
         val token = jwtValidator.resolveToken(request) ?: return filterChain.doFilter(request, response)
-        jwtValidator.validateToken(token)
+        jwtValidator.validateAccessToken(token)
         jwtValidator.isLogout(token)
         val userId = jwtProvider.getUserIdFromToken(token)
 

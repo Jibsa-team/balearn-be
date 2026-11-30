@@ -19,42 +19,23 @@ class JwtGenerator(
     )
 
     fun generateAccessToken(user: User): String {
-        return generateToken(
-            claims = mutableMapOf(
-            ),
-            subject = user.id,
-            expirationTime = jwtProperties.accessTokenValidity
-        )
+        return generateToken(user.id, JwtTokenPurpose.ACCESS)
     }
 
     fun generateRefreshToken(user: User): String {
-        return generateToken(
-            claims = mutableMapOf(
-            ),
-            subject = user.id,
-            expirationTime = jwtProperties.refreshTokenValidity
-        )
+        return generateToken(user.id, JwtTokenPurpose.REFRESH)
     }
 
     fun generateLoginToken(user: User): String {
-        return generateToken(
-            claims = mutableMapOf(
-            ),
-            subject = user.id,
-            expirationTime = jwtProperties.loginTokenValidity
-        )
+        return generateToken(user.id, JwtTokenPurpose.LOGIN)
     }
 
-    private fun generateToken(
-        claims: MutableMap<String, Any>,
-        subject: UserId,
-        expirationTime: Long
-    ): String {
+    private fun generateToken(subject: UserId, purpose: JwtTokenPurpose): String {
         val now = Date()
-        val expiration = Date(now.time + expirationTime)
+        val expiration = Date(now.time + jwtProperties.validity(purpose))
 
         return Jwts.builder()
-            .setClaims(claims)
+            .claim(JwtTokenPurpose.CLAIM, purpose.claimValue)
             .setSubject(subject.value.toString())
             .setIssuedAt(now)
             .setExpiration(expiration)
