@@ -3,6 +3,7 @@ package com.jipsa.balearn.infra.jwt
 import com.jipsa.balearn.common.constants.BalearnConstants
 import com.jipsa.balearn.infra.jwt.exception.CustomJwtException
 import com.jipsa.balearn.infra.redis.repository.RedisRepository
+import io.jsonwebtoken.Claims
 import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.MalformedJwtException
@@ -12,8 +13,7 @@ import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpHeaders
 import org.springframework.stereotype.Component
 import org.springframework.util.StringUtils
-import java.util.*
-import javax.crypto.SecretKey
+import java.util.Base64
 
 
 @Component
@@ -22,9 +22,9 @@ class JwtValidator(
     private val jwtProvider: JwtProvider,
     private val redisRepository: RedisRepository
 ) {
-    private val secretKey: SecretKey = Keys.hmacShaKeyFor(
-        Base64.getDecoder().decode(jwtProperties.secret)
-    )
+    private val parser = Jwts.parserBuilder()
+        .setSigningKey(Keys.hmacShaKeyFor(Base64.getDecoder().decode(jwtProperties.secret)))
+        .build()
 
     fun resolveToken(request: HttpServletRequest): String? {
         val token = request.getHeader(HttpHeaders.AUTHORIZATION)
@@ -50,12 +50,13 @@ class JwtValidator(
         return null
     }
 
-    fun validateToken(token: String) {
-        try {
-            Jwts.parserBuilder()
-                .setSigningKey(secretKey)
-                .build()
-                .parseClaimsJws(token)
+    fun validateAccessToken(token: String) {
+        validateToken(token, JwtTokenPurpose.ACCESS)
+    }
+
+    private fun validateToken(token: String, purpose: JwtTokenPurpose) {
+        val claims = try {
+            parser.parseClaimsJws(token).body
         } catch (ex: Exception) {
             when (ex) {
                 is SecurityException,
@@ -67,10 +68,33 @@ class JwtValidator(
                 else -> throw CustomJwtException.JwtUnknownException
             }
         }
+
+        val tokenPurpose = if (claims.containsKey(JwtTokenPurpose.CLAIM)) {
+            claims[JwtTokenPurpose.CLAIM]
+        } else {
+            legacyPurpose(claims)?.claimValue
+        }
+        if (tokenPurpose != purpose.claimValue) {
+            throw CustomJwtException.JwtNotValidateException
+        }
+    }
+
+    private fun legacyPurpose(claims: Claims): JwtTokenPurpose? {
+        val issuedAt = claims.issuedAt ?: return null
+        val expiration = claims.expiration ?: return null
+        val seconds = (expiration.time - issuedAt.time) / 1000
+
+        // JWT timestamps have second precision. Accept an unambiguous legacy lifetime
+        // while both versions may issue signed tokens during the rolling deployment.
+        return JwtTokenPurpose.entries.singleOrNull { purpose ->
+            val validity = jwtProperties.validity(purpose)
+            val wholeSeconds = validity / 1000
+            seconds == wholeSeconds || (validity % 1000 != 0L && seconds == wholeSeconds + 1)
+        }
     }
 
     fun validateRefreshToken(token: String) {
-        validateToken(token)
+        validateToken(token, JwtTokenPurpose.REFRESH)
         val userId = jwtProvider.getUserIdFromToken(token)
         val refreshToken = redisRepository.getValue(redisRepository.generateRefreshTokenKey(userId))
             ?: throw CustomJwtException.JwtNotValidateException
@@ -81,7 +105,7 @@ class JwtValidator(
     }
 
     fun validateLoginToken(token: String) {
-        validateToken(token)
+        validateToken(token, JwtTokenPurpose.LOGIN)
         val userId = jwtProvider.getUserIdFromToken(token)
         val loginToken = redisRepository.getValue(redisRepository.generateLoginTokenKey(userId))
             ?: throw CustomJwtException.JwtNotValidateException

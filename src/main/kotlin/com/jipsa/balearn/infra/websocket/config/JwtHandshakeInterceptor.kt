@@ -26,7 +26,7 @@ class JwtHandshakeInterceptor(
             val servletRequest = request.servletRequest
             val token = jwtValidator.resolveToken(servletRequest) ?: return false
 
-            jwtValidator.validateToken(token)
+            jwtValidator.validateAccessToken(token)
             jwtValidator.isLogout(token)
             val userId = jwtProvider.getUserIdFromToken(token)
 

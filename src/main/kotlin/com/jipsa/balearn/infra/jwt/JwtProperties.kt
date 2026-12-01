@@ -14,4 +14,10 @@ data class JwtProperties(
     val accessTokenValidity: Long,
     val refreshTokenValidity: Long,
     val loginTokenValidity: Long,
-)
+) {
+    internal fun validity(purpose: JwtTokenPurpose): Long = when (purpose) {
+        JwtTokenPurpose.ACCESS -> accessTokenValidity
+        JwtTokenPurpose.REFRESH -> refreshTokenValidity
+        JwtTokenPurpose.LOGIN -> loginTokenValidity
+    }
+}
