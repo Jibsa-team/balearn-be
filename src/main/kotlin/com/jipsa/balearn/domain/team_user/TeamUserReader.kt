@@ -23,6 +23,11 @@ class TeamUserReader(
         } ?: throw CustomTeamUserException.TeamUserNotFoundException
     }
 
+    fun readBy(teamId: TeamId, teamUserId: TeamUserId): TeamUser {
+        return read(teamUserId).takeIf { it.team.id == teamId }
+            ?: throw CustomTeamUserException.TeamUserNotFoundException
+    }
+
     fun readBy(teamId: TeamId): List<TeamUser> {
         return teamUserRepository.findByTeamId(teamId).onEach(redisRepository::cacheTeamUser)
     }

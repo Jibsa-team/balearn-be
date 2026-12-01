@@ -21,7 +21,7 @@ class TeamUserService(
 
     fun readTeamUser(teamId: TeamId, userId: UserId, teamUserId: TeamUserId): TeamUser {
         teamUserValidator.validTeamUser(teamId, userId)
-        return teamUserReader.read(teamUserId)
+        return teamUserReader.readBy(teamId, teamUserId)
     }
 
     @Transactional
@@ -38,7 +38,7 @@ class TeamUserService(
     fun changeRole(userId: UserId, teamId: TeamId, teamUserId: TeamUserId, role: TeamUserRole): TeamUser {
         teamUserValidator.validOwner(teamId, userId)
 
-        val teamUser = teamUserReader.read(teamUserId)
+        val teamUser = teamUserReader.readBy(teamId, teamUserId)
 
         if (teamUser.profile.role == TeamUserRole.OWNER) {
             throw CustomTeamUserException.OwnerCannotBeModifiedException
@@ -63,7 +63,7 @@ class TeamUserService(
 
     fun deleteTeamUser(userId: UserId, teamId: TeamId, teamUserId: TeamUserId) {
         teamUserValidator.validLeader(teamId, userId)
-        val teamUser = teamUserReader.read(teamUserId)
+        val teamUser = teamUserReader.readBy(teamId, teamUserId)
         teamUserValidator.isOwner(teamId, teamUser.user.id)
         teamUserDeleter.delete(teamUser)
     }
