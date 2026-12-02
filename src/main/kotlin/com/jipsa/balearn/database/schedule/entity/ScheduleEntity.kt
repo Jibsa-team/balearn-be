@@ -5,8 +5,8 @@ import com.jipsa.balearn.database.mission.entity.MissionEntity
 import com.jipsa.balearn.database.team.entity.TeamEntity
 import com.jipsa.balearn.domain.schedule.Schedule
 import com.jipsa.balearn.domain.schedule.ScheduleId
+import com.jipsa.balearn.domain.user.UserId
 import jakarta.persistence.*
-import org.springframework.data.jpa.domain.AbstractPersistable_.id
 
 @Entity
 @Table(name = "schedules")
@@ -23,14 +23,18 @@ class ScheduleEntity(
     val mission: MutableList<MissionEntity> = mutableListOf(),
 
     @Embedded
-    val scheduleInfo: ScheduleInfoVO
+    var scheduleInfo: ScheduleInfoVO
 ) : BaseEntity() {
 
     fun toDomain(): Schedule {
         return Schedule(
             id = ScheduleId(id),
             team = team.toDomain(),
-            _scheduleInfo = scheduleInfo.toDomain()
+            _scheduleInfo = scheduleInfo.toDomain(),
+            createdAt = createdAt,
+            modifiedAt = modifiedAt,
+            createdBy = createdBy?.let(::UserId),
+            modifiedBy = modifiedBy?.let(::UserId)
         )
     }
 

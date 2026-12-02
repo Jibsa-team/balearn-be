@@ -23,4 +23,6 @@ sealed class CustomScheduleException(errorCode: ScheduleErrorCode) : CustomExcep
 
         val EXCEPTION: CustomScheduleException = ScheduleTimeOverlapException
     }
+
+    data object SchedulePeriodInvalidException : CustomScheduleException(ScheduleErrorCode.SCHEDULE_PERIOD_INVALID)
 }

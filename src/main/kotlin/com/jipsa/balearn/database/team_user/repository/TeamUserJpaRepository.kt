@@ -2,7 +2,11 @@ package com.jipsa.balearn.database.team_user.repository
 
 import com.jipsa.balearn.database.team_user.entity.TeamUserEntity
 import com.jipsa.balearn.domain.team_user.TeamUserRole
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 
 interface TeamUserJpaRepository : JpaRepository<TeamUserEntity, Long> {
 
@@ -11,6 +15,10 @@ interface TeamUserJpaRepository : JpaRepository<TeamUserEntity, Long> {
     fun findByUser_Id(userId: Long): List<TeamUserEntity>
 
     fun findByTeam_IdAndUser_Id(teamId: Long, userId: Long): TeamUserEntity?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from TeamUserEntity t where t.team.id = :teamId and t.user.id = :userId")
+    fun findForMissionUpdate(@Param("teamId") teamId: Long, @Param("userId") userId: Long): TeamUserEntity?
 
     fun existsByTeam_IdAndUser_Id(teamId: Long, userId: Long): Boolean
 

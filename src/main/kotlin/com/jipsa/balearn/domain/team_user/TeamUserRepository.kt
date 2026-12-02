@@ -10,6 +10,7 @@ interface TeamUserRepository {
     fun findByUserId(userId: UserId): List<TeamUser>
     fun findById(teamUserId: TeamUserId): TeamUser?
     fun findByTeamIdAndUserId(teamId: TeamId, userId: UserId): TeamUser?
+    fun findForMissionUpdate(teamId: TeamId, userId: UserId): TeamUser?
     fun delete(teamUser: TeamUser)
     fun deleteByTeamId(teamId: TeamId)
     fun deleteByUserId(userId: UserId)

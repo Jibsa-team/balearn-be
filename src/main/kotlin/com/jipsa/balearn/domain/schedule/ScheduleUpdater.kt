@@ -11,8 +11,6 @@ class ScheduleUpdater(
         schedule: Schedule,
         startTime: LocalDateTime?, endTime: LocalDateTime?, address: String?, topic: String?, color: String?
     ): Schedule {
-        schedule.validateScheduleTime()
-
         schedule.updateScheduleInfo(
             startTime = startTime,
             endTime = endTime,

@@ -38,6 +38,9 @@ class TeamUserRepositoryAdaptor(
         return teamUserJpaRepository.findByTeam_IdAndUser_Id(teamId.value, userId.value)?.toDomain()
     }
 
+    override fun findForMissionUpdate(teamId: TeamId, userId: UserId): TeamUser? =
+        teamUserJpaRepository.findForMissionUpdate(teamId.value, userId.value)?.toDomain()
+
     override fun existsByTeamIdAndUserId(teamId: TeamId, userId: UserId): Boolean {
         return teamUserJpaRepository.existsByTeam_IdAndUser_Id(teamId.value, userId.value)
     }

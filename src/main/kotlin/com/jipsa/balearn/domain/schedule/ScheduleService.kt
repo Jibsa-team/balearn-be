@@ -5,6 +5,7 @@ import com.jipsa.balearn.api.mission.dto.MissionUpdateRequest
 import com.jipsa.balearn.api.schedule.dto.ScheduleResponse
 import com.jipsa.balearn.domain.mission.*
 import com.jipsa.balearn.domain.mission_clear.MissionClearReader
+import com.jipsa.balearn.domain.notice.exception.CustomMissionException
 import com.jipsa.balearn.domain.team.TeamId
 import com.jipsa.balearn.domain.team.TeamReader
 import com.jipsa.balearn.domain.team_user.TeamUserReader
@@ -56,7 +57,7 @@ class ScheduleService(
             team = team
         )
 
-        scheduleReader.isExistBy(teamId, startTime, endTime)
+        scheduleReader.ensureTimeAvailable(teamId, startTime, endTime)
 
         val newSchedule = scheduleAppender.append(schedule)
 
@@ -141,13 +142,19 @@ class ScheduleService(
             schedule.isCreator(user.id)
         }
 
-        if (startTime != null || endTime != null) {
-            if (startTime != schedule.scheduleInfo.startTime || endTime != schedule.scheduleInfo.endTime) {
-                scheduleReader.isExistBy(
-                    schedule.team.id,
-                    startTime ?: schedule.scheduleInfo.startTime,
-                    endTime ?: schedule.scheduleInfo.endTime
-                )
+        val current = schedule.scheduleInfo
+        val nextStart = startTime ?: current.startTime
+        val nextEnd = endTime ?: current.endTime
+        if (nextStart != current.startTime || nextEnd != current.endTime) {
+            scheduleReader.ensureTimeAvailable(schedule.team.id, nextStart, nextEnd, scheduleId)
+        }
+
+        val changedMissionIds = missionUpdateRequest.orEmpty().mapNotNull { it.id?.let(::MissionId) } +
+            deleteMissionIds.orEmpty()
+        if (changedMissionIds.isNotEmpty()) {
+            val scheduleMissionIds = missionReader.readBy(scheduleId).mapTo(mutableSetOf()) { it.id }
+            if (!scheduleMissionIds.containsAll(changedMissionIds)) {
+                throw CustomMissionException.MissionNotFoundException
             }
         }
 
