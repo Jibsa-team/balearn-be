@@ -66,7 +66,7 @@ class ChatDocument(
         fun from(chat: Chat): ChatDocument {
             val now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS)
             return ChatDocument(
-                id = chat.id.value,
+                id = chat.stableId(),
                 teamId = chat.teamId.value,
                 sender = SenderVO.from(chat.sender),
                 createdAt = chat.createdAt ?: now,

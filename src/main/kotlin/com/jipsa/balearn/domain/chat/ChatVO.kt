@@ -5,9 +5,10 @@ import com.fasterxml.jackson.annotation.JsonValue
 import com.jipsa.balearn.domain.team_user.TeamUser
 import com.jipsa.balearn.domain.team_user.TeamUserId
 import com.jipsa.balearn.domain.team_user.TeamUserRole
+import java.util.UUID
 
 @JvmInline
-value class ChatId(@JsonValue val value: String = "0")
+value class ChatId(@JsonValue val value: String = UUID.randomUUID().toString())
 
 data class ChatInfo(
     val message: String,
