@@ -1,9 +1,11 @@
 package com.jipsa.balearn.database.schedule.repository
 
 import com.jipsa.balearn.database.schedule.entity.ScheduleEntity
+import com.jipsa.balearn.database.schedule.entity.ScheduleInfoVO
 import com.jipsa.balearn.domain.schedule.Schedule
 import com.jipsa.balearn.domain.schedule.ScheduleId
 import com.jipsa.balearn.domain.schedule.ScheduleRepository
+import com.jipsa.balearn.domain.schedule.exception.CustomScheduleException
 import com.jipsa.balearn.domain.team.TeamId
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
@@ -14,31 +16,37 @@ class ScheduleRepositoryAdaptor(
     private val scheduleJpaRepository: ScheduleJpaRepository
 ) : ScheduleRepository {
     override fun save(schedule: Schedule): Schedule {
-        return scheduleJpaRepository.save(ScheduleEntity.from(schedule)).toDomain()
+        if (schedule.id == ScheduleId()) return scheduleJpaRepository.save(ScheduleEntity.from(schedule)).toDomain()
+        val existing = scheduleJpaRepository.findById(schedule.id.value).getOrNull()
+            ?: throw CustomScheduleException.ScheduleNotFoundException
+        existing.scheduleInfo = ScheduleInfoVO.from(schedule.scheduleInfo)
+        return scheduleJpaRepository.save(existing).toDomain()
     }
 
     override fun findById(scheduleId: ScheduleId): Schedule? {
         return scheduleJpaRepository.findById(scheduleId.value).getOrNull()?.toDomain()
     }
 
-    override fun findByStartDateAndEndDate(
+    override fun findOverlapping(
         teamId: TeamId,
-        startDate: LocalDateTime,
-        endDate: LocalDateTime
+        start: LocalDateTime,
+        end: LocalDateTime
     ): List<Schedule> {
-        return scheduleJpaRepository.findByTeam_IdAndScheduleInfo_StartTimeBetween(teamId.value, startDate, endDate)
+        return scheduleJpaRepository.findOverlapping(teamId.value, start, end)
             .map { it.toDomain() }
     }
 
-    override fun existByStartDateAndEndDate(
+    override fun existsByTimeConflict(
         teamId: TeamId,
-        startDate: LocalDateTime,
-        endDate: LocalDateTime
+        start: LocalDateTime,
+        end: LocalDateTime,
+        excludedId: ScheduleId
     ): Boolean {
         return scheduleJpaRepository.existsByTimeConflict(
             teamId.value,
-            startDate,
-            endDate
+            start,
+            end,
+            excludedId.value
         )
     }
 

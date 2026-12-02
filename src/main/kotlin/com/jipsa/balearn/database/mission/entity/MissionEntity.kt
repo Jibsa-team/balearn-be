@@ -23,7 +23,7 @@ class MissionEntity(
     val missionClear: MutableList<MissionClearEntity> = mutableListOf(),
 
     @Embedded
-    val missionInfo: MissionInfoVO
+    var missionInfo: MissionInfoVO
 ) : BaseEntity() {
     fun toDomain(): Mission {
         return Mission(
