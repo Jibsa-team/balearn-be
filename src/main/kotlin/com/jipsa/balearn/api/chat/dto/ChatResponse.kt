@@ -17,7 +17,7 @@ data class ChatResponse(
     companion object {
         fun from(chat: Chat): ChatResponse {
             return ChatResponse(
-                id = chat.id.value,
+                id = chat.stableId(),
                 teamId = chat.teamId.value,
                 sender = chat.sender,
                 message = chat.chatInfo.message,
