@@ -1,6 +1,8 @@
 package com.jipsa.balearn.domain.notice
 
 import com.jipsa.balearn.api.notice.dto.NoticeResponse
+import com.jipsa.balearn.domain.notification.NotificationKind
+import com.jipsa.balearn.domain.notification.NotificationService
 import com.jipsa.balearn.domain.team.TeamId
 import com.jipsa.balearn.domain.team_user.TeamUser
 import com.jipsa.balearn.domain.team_user.TeamUserReader
@@ -19,7 +21,8 @@ class NoticeService(
     private val teamUserValidator: TeamUserValidator,
     private val noticeUpdater: NoticeUpdater,
     private val noticeDeleter: NoticeDeleter,
-    private val teamUserReader: TeamUserReader
+    private val teamUserReader: TeamUserReader,
+    private val notifications: NotificationService
 ) {
     @Transactional
     fun appendNotice(title: String, detail: String, userId: UserId, teamId: TeamId): NoticeResponse {
@@ -36,6 +39,8 @@ class NoticeService(
         )
 
         val newNotice = noticeAppender.append(notice, teamUser.team)
+        notifications.teamEvent(teamId.value, userId.value, NotificationKind.NOTICE,
+            "notice:${newNotice.id.value}", newNotice.id.value, title)
 
         return NoticeResponse.from(newNotice, teamUser, teamUser)
     }
