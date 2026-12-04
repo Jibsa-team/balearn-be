@@ -54,6 +54,7 @@ jobs:
           persist-credentials: false
       - name: Test Spring with isolated data services
         env:
+          MYSQL_SERVICE: ${{ job.services.mysql.id }}
           SPRING_PROFILES_ACTIVE: dev
           DATABASE_URL: jdbc:mysql://127.0.0.1:3306/balearn?useSSL=false&allowPublicKeyRetrieval=true
           DATABASE_USER: balearn
@@ -69,6 +70,20 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           export JWT_SECRET="$(openssl rand -base64 48)"
           bash ./gradlew test --no-daemon
+
+          mysql_ci() {
+            docker exec -i "$MYSQL_SERVICE" sh -ec 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -uroot "$@"' mysql "$@"
+          }
+          mysql_ci -e "CREATE DATABASE balearn_schema_ci CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci; GRANT ALL PRIVILEGES ON balearn_schema_ci.* TO 'balearn'@'%';"
+          docker exec "$MYSQL_SERVICE" sh -ec '
+            export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+            exec mysqldump -uroot --no-data --skip-add-drop-table --no-tablespaces --set-gtid-purged=OFF \
+              --ignore-table=balearn.in_app_notifications --ignore-table=balearn.notification_preferences balearn
+          ' | mysql_ci balearn_schema_ci
+          mysql_ci balearn_schema_ci < deployment/onprem/cluster/migrations/20261204-notifications.sql
+          export DATABASE_URL='jdbc:mysql://127.0.0.1:3306/balearn_schema_ci?useSSL=false&allowPublicKeyRetrieval=true'
+          export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
+          bash ./gradlew cleanTest test --tests '*NotificationIntegrationTests' --no-daemon
       - name: Build production image
         run: docker build -t "balearn-backend:$GITHUB_SHA" .
 
