@@ -29,3 +29,12 @@
 인프라의 `/opt/balearn/cd/deploy-images.py`에는 기존 GitHub 아카이브 검사·로더를 설치한다. `edge-address.env`에 `BALEARN_EDGE_IP`를 설정하고 `balearn-rolling.timer`를 활성화한다. 한 번에 하나의 배포만 실행한다. 두 노드와 외부 Caddy 검증을 통과해야 다음 노드를 교체하며, 장애 시 배포 일지에 남긴 이전 조합으로 복구한다. 타이머·상태 확인은 `systemctl list-timers balearn-rolling.timer`와 `journalctl -u balearn-rolling.service`를 사용한다.
 
 운영 전에 두 앱 VM의 순차 중단, 다른 노드에서의 OAuth 콜백, 웹소켓과 SockJS 재접속, 파일 권한, 새 릴리스 기동 실패와 이전 릴리스 복귀를 점검한다. DB와 API 변경은 이전 버전과 함께 실행 가능한 형태로 반영한다.
+
+### 알림 기능의 최초 배포
+
+앱 노드는 Hibernate `validate`로 스키마를 확인한다. 알림 테이블이 없는 DB에서는 알림 기능이 포함된 앱이 시작할 수 없다. 운영 롤링 전에 아래 순서로 준비한다.
+
+1. 복구 가능한 최신 백업을 확인한다. 운영 인프라의 공유 MySQL에서 기존 `team_users`가 있는 Balearn 데이터베이스를 선택한다.
+2. 권한이 있는 운영자가 [20261204-notifications.sql](migrations/20261204-notifications.sql)을 한 차례 적용한다. 두 신규 테이블과 외래 키 및 인덱스를 생성한다. 같은 SQL은 두 테이블이 이미 있을 때 다시 실행할 수 있다.
+3. `in_app_notifications`와 `notification_preferences`가 생성됐는지 확인한다. 실패한 이미지 조합을 그대로 재시도하려면 진행 중인 롤링 트랜잭션이 없고 실패 표식이 그 조합인지 확인한 뒤 운영자가 `/opt/balearn/cd/state/rolling-failed.json`을 별도 이름으로 보관한다. 새 이미지 조합이 발행됐으면 타이머가 그 조합을 처리한다.
+4. 양쪽 앱 노드에서 실행 커밋, 백엔드 헬스와 알림 API를 확인한 뒤 프런트 알림함을 검증한다.
