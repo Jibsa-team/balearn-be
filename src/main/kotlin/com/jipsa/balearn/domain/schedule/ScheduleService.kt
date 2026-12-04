@@ -5,6 +5,8 @@ import com.jipsa.balearn.api.mission.dto.MissionUpdateRequest
 import com.jipsa.balearn.api.schedule.dto.ScheduleResponse
 import com.jipsa.balearn.domain.mission.*
 import com.jipsa.balearn.domain.mission_clear.MissionClearReader
+import com.jipsa.balearn.domain.notification.NotificationKind
+import com.jipsa.balearn.domain.notification.NotificationService
 import com.jipsa.balearn.domain.notice.exception.CustomMissionException
 import com.jipsa.balearn.domain.team.TeamId
 import com.jipsa.balearn.domain.team.TeamReader
@@ -15,6 +17,8 @@ import com.jipsa.balearn.domain.user.UserId
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 @Service
 class ScheduleService(
@@ -29,8 +33,10 @@ class ScheduleService(
     private val scheduleDeleter: ScheduleDeleter,
     private val missionDeleter: MissionDeleter,
     private val teamUserReader: TeamUserReader,
-    private val missionClearReader: MissionClearReader
+    private val missionClearReader: MissionClearReader,
+    private val notifications: NotificationService
 ) {
+    private val notificationTime = DateTimeFormatter.ofPattern("M/d HH:mm")
     @Transactional
     fun appendSchedule(
         address: String,
@@ -171,6 +177,13 @@ class ScheduleService(
         missionUpdateRequest?.let { missionUpdater.updateMissions(it, newSchedule) }
         deleteMissionIds?.let { missionDeleter.deleteAllBy(it) }
 
+        if (nextStart != current.startTime || nextEnd != current.endTime) {
+            notifications.clearOldScheduleReminder(schedule.team.id.value, scheduleId.value)
+            notifications.teamEvent(schedule.team.id.value, user.id.value, NotificationKind.SCHEDULE_CHANGED,
+                "schedule-change:${UUID.randomUUID()}", scheduleId.value,
+                "${newSchedule.scheduleInfo.topic} · ${nextStart.format(notificationTime)}–${nextEnd.format(notificationTime)}")
+        }
+
         val missions =
             missionReader.readBy(scheduleId)
 
@@ -190,5 +203,8 @@ class ScheduleService(
         }
 
         scheduleDeleter.delete(schedule)
+        notifications.clearOldScheduleReminder(schedule.team.id.value, scheduleId.value)
+        notifications.teamEvent(schedule.team.id.value, user.id.value, NotificationKind.SCHEDULE_CANCELED,
+            "schedule-cancel:${scheduleId.value}", null, "${schedule.scheduleInfo.topic} · ${schedule.scheduleInfo.startTime.format(notificationTime)}")
     }
 }
