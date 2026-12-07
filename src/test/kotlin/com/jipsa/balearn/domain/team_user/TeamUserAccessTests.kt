@@ -59,19 +59,18 @@ class TeamUserAccessTests {
     fun `membership changes stay within the administered team even with a cached target`() {
         val ownerMembership = membership(1, teamId, owner, TeamUserRole.OWNER)
         val target = membership(2, TeamId(2), member, TeamUserRole.MEMBER)
-        `when`(membershipRepository.findByTeamIdAndUserId(teamId, owner.id)).thenReturn(ownerMembership)
-        `when`(cache.getTeamUser(target.id)).thenReturn(target)
+        `when`(membershipRepository.findForUpdate(teamId, owner.id)).thenReturn(ownerMembership)
 
         assertFailsWith<CustomTeamUserException.TeamUserNotFoundException> {
             service.changeRole(owner.id, teamId, target.id, TeamUserRole.LEADER)
         }
         assertFailsWith<CustomTeamUserException.TeamUserNotFoundException> {
-            service.changeRole(owner.id, teamId, target.id, TeamUserRole.OWNER)
+            service.transferOwnership(owner.id, teamId, target.id)
         }
         assertFailsWith<CustomTeamUserException.TeamUserNotFoundException> {
             service.deleteTeamUser(owner.id, teamId, target.id)
         }
-        verifyNoInteractions(updater, deleter)
+        verifyNoInteractions(cache, updater, deleter)
     }
 
     private fun membership(id: Long, teamId: TeamId, user: User, role: TeamUserRole): TeamUser {

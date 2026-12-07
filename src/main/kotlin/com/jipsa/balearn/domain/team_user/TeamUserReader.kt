@@ -36,8 +36,12 @@ class TeamUserReader(
         return teamUserRepository.findByUserId(userId).onEach(redisRepository::cacheTeamUser)
     }
 
-    fun readForMissionUpdate(teamId: TeamId, userId: UserId): TeamUser =
-        teamUserRepository.findForMissionUpdate(teamId, userId)
+    fun readForUpdate(teamId: TeamId, userId: UserId): TeamUser =
+        teamUserRepository.findForUpdate(teamId, userId)
+            ?: throw CustomTeamUserException.TeamUserNotFoundException
+
+    fun readForUpdate(teamId: TeamId, teamUserId: TeamUserId): TeamUser =
+        teamUserRepository.findForUpdate(teamId, teamUserId)
             ?: throw CustomTeamUserException.TeamUserNotFoundException
 
     fun readBy(teamId: TeamId, userId: UserId): TeamUser {

@@ -210,18 +210,17 @@ class RedisRepository(
     }
 
     fun deleteTeamUserCache(teamUserId: TeamUserId) {
-        val teamUser = getTeamUser(teamUserId)
-        teamUser?.let {
-            redisTemplate.delete(generateTeamUserDataKey(teamUserId.value))
-            operationSet.remove(generateTeamUserIdByUserIdKey(teamUser.user.id.value), teamUserId.value.toString())
-            operationSet.remove(generateTeamUserIdByTeamIdKey(teamUser.team.id.value), teamUserId.value.toString())
-            redisTemplate.delete(
-                generateTeamUserIdByTeamIdAndUserIdKey(
-                    teamUser.team.id.value,
-                    teamUser.user.id.value
-                )
-            )
-        }
+        getTeamUser(teamUserId)?.let(::deleteTeamUserCache)
+    }
+
+    fun deleteTeamUserCache(teamUser: TeamUser) {
+        val id = teamUser.id.value
+        val userId = teamUser.user.id.value
+        val teamId = teamUser.team.id.value
+        redisTemplate.delete(generateTeamUserDataKey(id))
+        operationSet.remove(generateTeamUserIdByUserIdKey(userId), id.toString())
+        operationSet.remove(generateTeamUserIdByTeamIdKey(teamId), id.toString())
+        redisTemplate.delete(generateTeamUserIdByTeamIdAndUserIdKey(teamId, userId))
     }
 
     fun updateTeamUserCache(teamUser: TeamUser) {

@@ -26,7 +26,7 @@ class TeamUserService(
 
     @Transactional
     fun updateTeamUser(userId: UserId, teamId: TeamId, nickname: String?, image: File?): TeamUser {
-        val teamUser = teamUserReader.readBy(teamId, userId)
+        val teamUser = teamUserReader.readForUpdate(teamId, userId)
         val profileImgUrl = image?.let { teamUserImageAppender.append(image) }
         return teamUserUpdater.update(
             teamUser = teamUser,
@@ -35,36 +35,53 @@ class TeamUserService(
         )
     }
 
+    @Transactional
     fun changeRole(userId: UserId, teamId: TeamId, teamUserId: TeamUserId, role: TeamUserRole): TeamUser {
-        teamUserValidator.validOwner(teamId, userId)
+        require(role == TeamUserRole.LEADER || role == TeamUserRole.MEMBER)
+        readOperatorForUpdate(teamId, userId).isOwner()
+        return teamUserUpdater.update(readAssignableMemberForUpdate(teamId, teamUserId), role)
+    }
 
-        val teamUser = teamUserReader.readBy(teamId, teamUserId)
+    @Transactional
+    fun transferOwnership(userId: UserId, teamId: TeamId, teamUserId: TeamUserId): TeamUser {
+        val owner = readOperatorForUpdate(teamId, userId)
+        owner.isOwner()
+        val successor = readAssignableMemberForUpdate(teamId, teamUserId)
+        teamUserUpdater.update(successor, TeamUserRole.OWNER)
+        return teamUserUpdater.update(owner, TeamUserRole.LEADER)
+    }
 
-        if (teamUser.profile.role == TeamUserRole.OWNER) {
-            throw CustomTeamUserException.OwnerCannotBeModifiedException
+    @Transactional
+    fun deleteTeamUser(userId: UserId, teamId: TeamId) {
+        deleteUnlessOwner(teamUserReader.readForUpdate(teamId, userId))
+    }
+
+    @Transactional
+    fun deleteTeamUser(userId: UserId, teamId: TeamId, teamUserId: TeamUserId) {
+        readOperatorForUpdate(teamId, userId).isLeader()
+        deleteUnlessOwner(teamUserReader.readForUpdate(teamId, teamUserId))
+    }
+
+    private fun readOperatorForUpdate(teamId: TeamId, userId: UserId): TeamUser =
+        try {
+            teamUserReader.readForUpdate(teamId, userId)
+        } catch (exception: CustomTeamUserException.TeamUserNotFoundException) {
+            throw CustomTeamUserException.TeamUserPermissionDeniedException
         }
 
-        return teamUserUpdater.update(teamUser, role)
+    private fun readAssignableMemberForUpdate(teamId: TeamId, teamUserId: TeamUserId): TeamUser {
+        val member = teamUserReader.readForUpdate(teamId, teamUserId)
+        return when (member.profile.role) {
+            TeamUserRole.OWNER -> throw CustomTeamUserException.OwnerCannotBeModifiedException
+            TeamUserRole.EX_MEMBER -> throw CustomTeamUserException.TeamUserNotFoundException
+            else -> member
+        }
     }
 
-    fun changeRole(userId: UserId, teamId: TeamId, role: TeamUserRole): TeamUser {
-        val teamUser = teamUserReader.readBy(teamId, userId)
-
-        teamUserValidator.validOwner(teamId, userId)
-
-        return teamUserUpdater.update(teamUser, role)
-    }
-
-    fun deleteTeamUser(userId: UserId, teamId: TeamId) {
-        teamUserValidator.isOwner(teamId, userId)
-        val teamUser = teamUserReader.readBy(teamId, userId)
-        teamUserDeleter.delete(teamUser)
-    }
-
-    fun deleteTeamUser(userId: UserId, teamId: TeamId, teamUserId: TeamUserId) {
-        teamUserValidator.validLeader(teamId, userId)
-        val teamUser = teamUserReader.readBy(teamId, teamUserId)
-        teamUserValidator.isOwner(teamId, teamUser.user.id)
+    private fun deleteUnlessOwner(teamUser: TeamUser) {
+        if (teamUser.profile.role == TeamUserRole.OWNER) {
+            throw CustomTeamUserException.OwnerCannotLeaveException
+        }
         teamUserDeleter.delete(teamUser)
     }
 }
