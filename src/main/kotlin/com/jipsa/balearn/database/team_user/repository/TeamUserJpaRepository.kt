@@ -18,7 +18,10 @@ interface TeamUserJpaRepository : JpaRepository<TeamUserEntity, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from TeamUserEntity t where t.team.id = :teamId and t.user.id = :userId")
-    fun findForMissionUpdate(@Param("teamId") teamId: Long, @Param("userId") userId: Long): TeamUserEntity?
+    fun findForUpdate(@Param("teamId") teamId: Long, @Param("userId") userId: Long): TeamUserEntity?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun findByIdAndTeam_Id(id: Long, teamId: Long): TeamUserEntity?
 
     fun existsByTeam_IdAndUser_Id(teamId: Long, userId: Long): Boolean
 

@@ -100,19 +100,12 @@ class TeamUserApi(
         @PathVariable teamUserId: Long,
         @CurrentUser user: User
     ): ApiResponse<TeamUserReadResponse> {
-        teamUserService.changeRole(
-            teamId = TeamId(teamId),
-            userId = user.id,
-            teamUserId = TeamUserId(teamUserId),
-            role = TeamUserRole.OWNER
-        )
-
         return ApiResponse.success(
             TeamUserReadResponse.from(
-                teamUserService.changeRole(
+                teamUserService.transferOwnership(
                     teamId = TeamId(teamId),
                     userId = user.id,
-                    role = TeamUserRole.LEADER
+                    teamUserId = TeamUserId(teamUserId),
                 )
             )
         )

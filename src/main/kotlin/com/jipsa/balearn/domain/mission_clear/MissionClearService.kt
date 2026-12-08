@@ -22,7 +22,7 @@ class MissionClearService(
 ) {
     @Transactional
     fun appendMissionClear(teamId: TeamId, user: User, missionId: MissionId): MissionClear {
-        val teamUser = teamUserReader.readForMissionUpdate(teamId, user.id)
+        val teamUser = teamUserReader.readForUpdate(teamId, user.id)
         val mission = readTeamMission(teamId, missionId)
         val missionClear = MissionClear(
             missionClearId = MissionClearId(missionId, teamUser.id),
@@ -34,14 +34,14 @@ class MissionClearService(
 
     @Transactional
     fun deleteMissionClear(teamId: TeamId, user: User, missionId: MissionId) {
-        val teamUser = teamUserReader.readForMissionUpdate(teamId, user.id)
+        val teamUser = teamUserReader.readForUpdate(teamId, user.id)
         readTeamMission(teamId, missionId)
         missionClearDeleter.delete(teamUser, missionId)
     }
 
     @Transactional
     fun appendMissionClears(teamId: TeamId, user: User, createIds: List<MissionId>?, deleteIds: List<MissionId>?) {
-        val teamUser = teamUserReader.readForMissionUpdate(teamId, user.id)
+        val teamUser = teamUserReader.readForUpdate(teamId, user.id)
         val canceled = deleteIds.orEmpty().toSet()
         val completed = createIds.orEmpty().toSet() - canceled
         val completions = completed.map { missionId ->

@@ -5,6 +5,7 @@ import com.jipsa.balearn.domain.team_user.exception.CustomTeamUserException
 import com.jipsa.balearn.domain.user.UserId
 import com.jipsa.balearn.infra.redis.repository.RedisRepository
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 
 @Component
 class TeamUserValidator(
@@ -31,22 +32,18 @@ class TeamUserValidator(
         }
     }
 
+    @Transactional(readOnly = true)
     fun validLeader(teamId: TeamId, userId: UserId) {
-        redisRepository.getTeamUserByTeamIdAndUserId(teamId, userId)?.let {
-            redisRepository.getTeamUser(it)?.isLeader()
-        } ?: teamUserRepository.findByTeamIdAndUserId(teamId, userId)?.let {
-            redisRepository.cacheTeamUser(it)
-            it.isLeader()
-        } ?: throw CustomTeamUserException.TeamUserPermissionDeniedException
+        val membership = teamUserRepository.findByTeamIdAndUserId(teamId, userId)
+            ?: throw CustomTeamUserException.TeamUserPermissionDeniedException
+        membership.isLeader()
     }
 
+    @Transactional(readOnly = true)
     fun validOwner(teamId: TeamId, userId: UserId) {
-        redisRepository.getTeamUserByTeamIdAndUserId(teamId, userId)?.let {
-            redisRepository.getTeamUser(it)?.isOwner()
-        } ?: teamUserRepository.findByTeamIdAndUserId(teamId, userId)?.let {
-            redisRepository.cacheTeamUser(it)
-            it.isOwner()
-        } ?: throw CustomTeamUserException.TeamUserPermissionDeniedException
+        val membership = teamUserRepository.findByTeamIdAndUserId(teamId, userId)
+            ?: throw CustomTeamUserException.TeamUserPermissionDeniedException
+        membership.isOwner()
     }
 
     fun isExistTeamOwner(userId: UserId) {
