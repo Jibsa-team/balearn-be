@@ -6,6 +6,7 @@ import com.jipsa.balearn.domain.schedule.ScheduleDeleter
 import com.jipsa.balearn.domain.team_goal.TeamGoalDeleter
 import com.jipsa.balearn.domain.team_user.TeamUserDeleter
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 
 @Component
 class TeamDeleter(
@@ -16,23 +17,18 @@ class TeamDeleter(
     private val scheduleDeleter: ScheduleDeleter,
     private val learningFileDeleter: LearningFileDeleter
 ) {
-    fun delete(team: Team) {
-        teamUserDeleter.deleteBy(team.id)
-        teamGoalDeleter.deleteBy(team.id)
-        noticeDeleter.deleteBy(team.id)
-        scheduleDeleter.deleteBy(team.id)
-        learningFileDeleter.deleteBy(team.id)
+    @Transactional
+    fun delete(team: Team) = delete(team.id)
 
-        teamRepository.delete(team)
-    }
-
+    @Transactional
     fun delete(teamId: TeamId) {
+        val team = teamRepository.findForDeletion(teamId) ?: return
         teamUserDeleter.deleteBy(teamId)
         teamGoalDeleter.deleteBy(teamId)
         noticeDeleter.deleteBy(teamId)
         scheduleDeleter.deleteBy(teamId)
         learningFileDeleter.deleteBy(teamId)
 
-        teamRepository.deleteById(teamId)
+        teamRepository.delete(team)
     }
 }

@@ -19,6 +19,12 @@ class TeamRepositoryAdaptor(
         return teamJpaRepository.findById(teamId.value).getOrNull()?.toDomain()
     }
 
+    override fun findForFileUpload(teamId: TeamId): Team? =
+        teamJpaRepository.findForFileUpload(teamId.value)?.toDomain()
+
+    override fun findForDeletion(teamId: TeamId): Team? =
+        teamJpaRepository.findForDeletion(teamId.value)?.toDomain()
+
     override fun delete(team: Team) {
         teamJpaRepository.delete(TeamEntity.from(team))
     }

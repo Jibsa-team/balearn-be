@@ -11,4 +11,7 @@ class TeamReader(
         return teamRepository.findById(teamId)
             ?: throw CustomTeamException.TeamNotFoundException
     }
+
+    fun readForFileUpload(teamId: TeamId): Team =
+        teamRepository.findForFileUpload(teamId) ?: throw CustomTeamException.TeamNotFoundException
 }
