@@ -38,7 +38,7 @@ class LearningFileService(
     }
     @Transactional
     fun appendLearningFile(name: String, file: File, user: User, teamId: TeamId): LearningFileResponse {
-        val team = teamReader.read(teamId)
+        val team = teamReader.readForFileUpload(teamId)
         val teamUser = teamUserReader.readBy(teamId, user.id)
 
         val fileUrl = fileAppender.append(file)

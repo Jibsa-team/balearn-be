@@ -38,3 +38,9 @@
 2. 권한이 있는 운영자가 [20261204-notifications.sql](migrations/20261204-notifications.sql)을 한 차례 적용한다. 두 신규 테이블과 외래 키 및 인덱스를 생성한다. 같은 SQL은 두 테이블이 이미 있을 때 다시 실행할 수 있다.
 3. `in_app_notifications`와 `notification_preferences`가 생성됐는지 확인한다. 실패한 이미지 조합을 그대로 재시도하려면 진행 중인 롤링 트랜잭션이 없고 실패 표식이 그 조합인지 확인한 뒤 운영자가 `/opt/balearn/cd/state/rolling-failed.json`을 별도 이름으로 보관한다. 새 이미지 조합이 발행됐으면 타이머가 그 조합을 처리한다.
 4. 양쪽 앱 노드에서 실행 커밋, 백엔드 헬스와 알림 API를 확인한 뒤 프런트 알림함을 검증한다.
+
+### 모임 자료 원본 정리의 최초 배포
+
+1. 공유 MySQL의 복구 가능한 최신 백업을 확인한다. 운영 앱의 Hibernate 설정은 `validate`이므로 자동 배포를 시작하는 머지 전에 [20261209-learning-file-cleanup.sql](migrations/20261209-learning-file-cleanup.sql)을 공유 DB에 적용한다. `learning_file_cleanup_jobs`와 `ix_learning_file_cleanup_ready`를 확인한다. SQL은 기존 행을 변경하지 않고 반복 적용할 수 있다.
+2. 두 노드의 헬스를 확인한다. 격리 환경에서 자료가 있는 모임을 삭제하고, 다운로드가 404로 바뀐 뒤 정리 작업이 원본을 삭제하는지 확인한다. 로컬 공유 저장소와 GCS는 각 환경에서 설정에 맞게 접근이 가능해야 한다.
+3. 저장소 오류가 나면 DB에 삭제 작업이 남고 1분 뒤 다시 처리할 수 있다. 운영 점검에서 `SELECT COUNT(*), MIN(next_attempt_at) FROM learning_file_cleanup_jobs`와 앱의 정리 경고를 함께 확인한다. 이전 앱으로 롤백하면 새 작업 처리는 중단된다. 테이블과 대기 작업을 보존하면 다시 배포했을 때 처리가 재개된다.
