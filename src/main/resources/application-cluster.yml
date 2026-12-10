@@ -1,0 +1,3 @@
+balearn:
+  web:
+    allowed-origins: ${WEB_ALLOWED_ORIGINS:${frontend.url}}

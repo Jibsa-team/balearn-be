@@ -8,6 +8,7 @@ import com.jipsa.balearn.database.chat.document.ChatDocument
 import com.jipsa.balearn.domain.chat.Chat
 import com.jipsa.balearn.domain.chat.ChatRepository
 import com.jipsa.balearn.domain.team.TeamId
+import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Pageable
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations
 import org.springframework.stereotype.Repository
@@ -22,6 +23,8 @@ class ChatRepositoryAdaptor(
     private val elasticsearchClient: ElasticsearchClient,
     private val objectMapper: ObjectMapper
 ) : ChatRepository {
+    private val logger = LoggerFactory.getLogger(javaClass)
+
     override fun findByTeamIdAndCursor(teamId: TeamId, cursor: LocalDateTime, pageable: Pageable): List<Chat> {
         return chatEsRepository.findByTeamIdAndCreatedAtBefore(
             teamId.value,
@@ -69,13 +72,8 @@ class ChatRepositoryAdaptor(
         val response = elasticsearchClient.bulk(bulkRequest)
 
         if (response.errors()) {
-            response.items().forEachIndexed { index, item ->
-                // 만약 어떤 Item에서 에러가 발생했으면, 오류 내용 확인
-                val error = item.error()
-                if (error != null) {
-                    println("Bulk insert error at index $index : $error")
-                }
-            }
+            val failedCount = response.items().count { it.error() != null }
+            logger.error("Elasticsearch rejected {} chat archive records", failedCount)
             throw IllegalArgumentException("Elasticsearch Bulk Insert 에러")
         }
     }

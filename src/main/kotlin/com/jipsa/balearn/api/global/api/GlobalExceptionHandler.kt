@@ -28,11 +28,16 @@ class GlobalExceptionHandler(
         exception: CustomException,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        logger.error("CustomException: ${exception.message}", exception)
+        val reason = exception.errorCode.errorReason
+        if (reason.status >= 500) {
+            logger.error("Request failed with application error {}", reason.errorCode)
+        } else {
+            logger.debug("Request rejected with application error {}", reason.errorCode)
+        }
         return ResponseEntity.status(exception.status)
             .body(
                 ApiResponse.error(
-                    exception.errorCode.errorReason,
+                    reason,
                     request.requestURI,
                     exception.message,
                 )
@@ -45,7 +50,6 @@ class GlobalExceptionHandler(
         exception: IllegalArgumentException,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        logger.error("IllegalArgumentException: ${exception.message}", exception)
         return ResponseEntity.badRequest()
             .body(
                 ApiResponse.error(
@@ -60,7 +64,6 @@ class GlobalExceptionHandler(
         exception: NoResourceFoundException,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        logger.error("EntityNotFoundException: ${exception.message}", exception)
         return ResponseEntity.status(404)
             .body(
                 ApiResponse.error(
@@ -75,7 +78,6 @@ class GlobalExceptionHandler(
         exception: AccessDeniedException,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        logger.warn("AccessDeniedException: ${exception.message}")
         return ResponseEntity.status(403)
             .body(
                 ApiResponse.error(
@@ -90,7 +92,6 @@ class GlobalExceptionHandler(
         exception: HttpRequestMethodNotSupportedException,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        logger.error("HttpRequestMethodNotSupportedException: ${exception.message}", exception)
         return ResponseEntity.status(405)
             .body(
                 ApiResponse.error(
@@ -106,7 +107,6 @@ class GlobalExceptionHandler(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
         val errorMessage = exception.bindingResult.allErrors.joinToString(", ") { it.defaultMessage ?: "Invalid value" }
-        logger.error("ValidationException: $errorMessage", exception)
         return ResponseEntity.badRequest()
             .body(
                 ApiResponse.error(
@@ -121,7 +121,7 @@ class GlobalExceptionHandler(
         exception: Exception,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        logger.error("handleException", exception)
+        logger.error("Unhandled request failure ({}) at {}", exception.javaClass.simpleName, exception.stackTrace.firstOrNull())
         return ResponseEntity.internalServerError()
             .body(
                 ApiResponse.error(
