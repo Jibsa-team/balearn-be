@@ -10,7 +10,7 @@ class MissionClearAppender(
     fun append(missionClear: MissionClear): MissionClear {
         if (missionClearRepository.existsById(missionClear.missionClearId)) return missionClear
         val saved = missionClearRepository.save(missionClear)
-        missionClearScore.applyAfterCommit(missionClear.teamUser, 1)
+        missionClearScore.record(missionClear.teamUser, 1)
         return saved
     }
 
@@ -18,7 +18,7 @@ class MissionClearAppender(
         val additions = missionClearList.filterNot { missionClearRepository.existsById(it.missionClearId) }
         if (additions.isEmpty()) return emptyList()
         val saved = missionClearRepository.saveAll(additions)
-        missionClearScore.applyAfterCommit(additions.first().teamUser, additions.size)
+        missionClearScore.record(additions.first().teamUser, additions.size)
         return saved
     }
 }

@@ -17,6 +17,6 @@ class MissionClearDeleter(
         val removals = missionIds.filter { missionClearRepository.existsById(it, teamUser.id) }
         if (removals.isEmpty()) return
         missionClearRepository.deleteAllById(teamUser.id, removals)
-        missionClearScore.applyAfterCommit(teamUser, -removals.size)
+        missionClearScore.record(teamUser, -removals.size)
     }
 }

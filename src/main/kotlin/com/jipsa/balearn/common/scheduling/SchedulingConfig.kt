@@ -15,4 +15,8 @@ class SchedulingConfig {
     @Bean
     fun learningFileCleanupScheduler(builder: ThreadPoolTaskSchedulerBuilder): ThreadPoolTaskScheduler =
         builder.poolSize(1).threadNamePrefix("learning-file-cleanup-").build()
+
+    @Bean
+    fun missionScoreScheduler(builder: ThreadPoolTaskSchedulerBuilder): ThreadPoolTaskScheduler =
+        builder.poolSize(1).threadNamePrefix("mission-score-").build()
 }
