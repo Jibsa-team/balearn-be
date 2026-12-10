@@ -1,26 +1,33 @@
 package com.jipsa.balearn.domain.mission_clear
 
+import com.jipsa.balearn.database.mission_clear.repository.MissionScoreJobRepository
 import com.jipsa.balearn.domain.team_user.TeamUser
-import com.jipsa.balearn.infra.redis.repository.RedisRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @Component
-class MissionClearScore(private val redisRepository: RedisRepository) {
+class MissionClearScore(
+    private val jobs: MissionScoreJobRepository,
+    private val worker: MissionScoreWorker
+) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
-    fun applyAfterCommit(teamUser: TeamUser, change: Int) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun record(teamUser: TeamUser, change: Int) {
         if (change == 0) return
-        val key = redisRepository.generateLeaderboardKey(teamUser.team.id.value)
-        val member = teamUser.id.value.toString()
+        val memberId = teamUser.id.value
+        // The mission transaction already holds this membership row, ordering job IDs for that member.
+        jobs.enqueue(teamUser.team.id.value, memberId, change * 50)
         TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
             override fun afterCommit() {
                 try {
-                    redisRepository.addZSetScore(key, member, change * 50.0)
+                    worker.processOne(memberId)
                 } catch (exception: RuntimeException) {
-                    logger.error("Could not update the leaderboard for team member {}", member, exception)
+                    logger.warn("Mission score remains queued after commit ({})", exception.javaClass.simpleName)
                 }
             }
         })
