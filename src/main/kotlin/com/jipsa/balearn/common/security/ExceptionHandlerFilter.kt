@@ -51,17 +51,21 @@ class ExceptionHandlerFilter : OncePerRequestFilter() {
             return
         }
 
-        log.error("Exception caught in filter: ${exception.message}", exception)
-
         try {
             response.characterEncoding = "UTF-8"
             response.contentType = "application/json"
 
             when (exception) {
                 is CustomException -> {
+                    val reason = exception.errorCode.errorReason
+                    if (reason.status >= 500) {
+                        log.error("Request filter failed with application error {}", reason.errorCode)
+                    } else {
+                        log.debug("Request filter rejected application error {}", reason.errorCode)
+                    }
                     response.status = exception.status
                     val errorResponse = ApiResponse.error(
-                        exception.errorCode.errorReason,
+                        reason,
                         request.requestURI,
                         exception.message
                     )
@@ -69,6 +73,7 @@ class ExceptionHandlerFilter : OncePerRequestFilter() {
                 }
 
                 else -> {
+                    log.error("Request filter failed ({}) at {}", exception.javaClass.simpleName, exception.stackTrace.firstOrNull())
                     response.status = SC_INTERNAL_SERVER_ERROR
                     val errorResponse = ApiResponse.error(
                         UNKNOWN_ERROR_CODE,
@@ -78,7 +83,7 @@ class ExceptionHandlerFilter : OncePerRequestFilter() {
                 }
             }
         } catch (writeException: Exception) {
-            log.error("Error while writing error response: ${writeException.message}", writeException)
+            log.error("Could not write the error response ({})", writeException.javaClass.simpleName)
         }
     }
 }
