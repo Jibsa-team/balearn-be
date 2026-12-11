@@ -1,0 +1,25 @@
+{
+    admin off
+    auto_https disable_redirects
+}
+
+https://{$BALEARN_LOG_HOST}:8443 {
+    tls /run/secrets/log_server_cert /run/secrets/log_server_key {
+        client_auth {
+            mode require_and_verify
+            trust_pool file /run/secrets/log_client_ca
+        }
+    }
+
+    @push {
+        method POST
+        path /loki/api/v1/push
+    }
+    handle @push {
+        request_body {
+            max_size 5MB
+        }
+        reverse_proxy loki:3100
+    }
+    respond 404
+}

@@ -46,8 +46,11 @@ def activate(shas):
     run("mountpoint", "-q", "/srv/balearn/media")
     values = {f"BALEARN_{component.upper()}_IMAGE": image(component, sha)
               for component, sha in releases.items()}
-    run("docker", "compose", "--env-file", str(ROOT / "node.env"),
-        "-f", str(ROOT / "node.compose.yml"), "up", "-d", "--no-build",
+    compose = ["docker", "compose", "--env-file", str(ROOT / "node.env"), "-f", str(ROOT / "node.compose.yml")]
+    override = ROOT / "node.observability.compose.yml"
+    if override.is_file():
+        compose.extend(("-f", str(override)))
+    run(*compose, "up", "-d", "--no-build",
         "--pull", "never", env=os.environ | values)
     temp = ROOT / ".node.images.tmp"
     temp.write_text("".join(f"{key}={value}\n" for key, value in values.items()))

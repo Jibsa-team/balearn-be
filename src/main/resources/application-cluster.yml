@@ -1,3 +1,23 @@
 balearn:
   web:
     allowed-origins: ${WEB_ALLOWED_ORIGINS:${frontend.url}}
+  metrics:
+    enabled: ${BALEARN_METRICS_ENABLED:false}
+
+management:
+  prometheus:
+    metrics:
+      export:
+        enabled: ${BALEARN_METRICS_ENABLED:false}
+  endpoints:
+    web:
+      exposure:
+        include: ${BALEARN_ACTUATOR_ENDPOINTS:health}
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: ${BALEARN_METRICS_ENABLED:false}
+
+logging:
+  pattern:
+    level: "%5p [rid:%X{requestId:-}]"
