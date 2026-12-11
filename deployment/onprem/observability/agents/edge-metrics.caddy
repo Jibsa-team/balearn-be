@@ -1,5 +1,8 @@
 http://:9180 {
-    @metrics path /metrics
-    metrics @metrics
-    respond 404
+    handle /metrics {
+        metrics
+    }
+    handle {
+        respond 404
+    }
 }

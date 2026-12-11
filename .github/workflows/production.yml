@@ -117,6 +117,8 @@ jobs:
           docker compose run --rm --no-deps --entrypoint /bin/promtool prometheus check config /etc/prometheus/prometheus.yml
           docker compose run --rm --no-deps -v "$PWD/tests/alerts.test.yml:/test.yml:ro" \
             --entrypoint /bin/promtool prometheus test rules /test.yml
+          docker run --rm --network none -v "$PWD:/qa:ro" \
+            --entrypoint sh caddy:2.10.2-alpine /qa/tests/edge-smoke.sh
       - name: Build production image
         run: docker build -t "balearn-backend:$GITHUB_SHA" .
 
