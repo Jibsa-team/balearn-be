@@ -7,11 +7,13 @@
 이 폴더에서 Docker Compose 2.24.4 이상을 사용한다. 운영 주소와 비밀값은 Git에서 제외한 로컬 설정에 저장한다.
 
 ```bash
-install -d -m 700 runtime targets/local
-umask 077
-openssl rand -hex 24 > runtime/grafana-admin-password
+install -d -m 700 runtime
+install -d -m 755 targets/local
+if [ ! -s runtime/grafana-admin-password ]; then
+  (umask 077; openssl rand -hex 24 > runtime/grafana-admin-password)
+fi
 chmod 0444 runtime/grafana-admin-password
-cp targets/*.json targets/local/
+install -m 644 targets/*.json targets/local/
 printf 'BALEARN_TARGETS_DIR=./targets/local\n' > .env
 docker compose config --quiet
 docker compose up -d
@@ -39,7 +41,9 @@ docker compose up -d
 | `edge.json` | 인프라 `host:9180`. 갱신된 Caddy 설정의 `metrics-extra/`에 `agents/edge-metrics.caddy`를 두고 `agents/infra.observability.compose.yml`를 인프라 Compose와 사용한다. |
 | `host.json` | VM별 `host:9100`과 `node` 라벨. node_exporter를 사설 주소로 실행한다. |
 
-새 메트릭 포트는 모니터링 서버에서만 접근할 수 있게 방화벽을 설정한다. 클라우드에서는 VPC나 VPN을 사용한다. 물리 호스트 전원 장애까지 감지하려면 공개 HTTPS 확인기를 해당 호스트 밖에 둔다.
+수집 대상 JSON은 Prometheus 컨테이너가 읽을 수 있어야 한다. API 키와 인증서는 `runtime/`에 둔다. 새 메트릭 포트는 모니터링 서버에서만 접근할 수 있게 방화벽을 설정한다. 클라우드에서는 VPC나 VPN을 사용한다.
+
+공개 HTTPS 확인기는 VMware 호스트 밖에 두면 호스트 전원이 꺼지거나 운영망 연결이 끊겼을 때도 장애를 감지할 수 있다. 운영망 내부에서 공개 주소로 돌아오는 NAT 경로가 없다면 `public.json`과 `kakao.json`을 `[]`로 두고 외부에서 공개 HTTPS를 확인한다. LAN의 HTTPS와 카카오 진입은 Caddy에 직접 연결해서 확인할 수 있다.
 
 ### 배포 및 백업 지표
 
