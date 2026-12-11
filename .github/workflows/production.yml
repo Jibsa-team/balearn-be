@@ -110,6 +110,13 @@ jobs:
           export DATABASE_URL='jdbc:mysql://127.0.0.1:3306/balearn_schema_ci?useSSL=false&allowPublicKeyRetrieval=true'
           export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
           bash ./gradlew cleanTest test --tests '*NotificationIntegrationTests' --tests '*LearningFileCleanupIntegrationTests' --tests '*MissionScoreIntegrationTests' --no-daemon
+      - name: Validate monitoring configuration and alert rules
+        working-directory: deployment/onprem/observability
+        run: |
+          docker compose config --quiet
+          docker compose run --rm --no-deps --entrypoint /bin/promtool prometheus check config /etc/prometheus/prometheus.yml
+          docker compose run --rm --no-deps -v "$PWD/tests/alerts.test.yml:/test.yml:ro" \
+            --entrypoint /bin/promtool prometheus test rules /test.yml
       - name: Build production image
         run: docker build -t "balearn-backend:$GITHUB_SHA" .
 

@@ -1,5 +1,7 @@
 # Balearn 배포와 외부 서비스 설정
 
+별도 VM·물리 PC·클라우드 VM에서 실행하는 [운영 모니터링 가이드](../deployment/onprem/observability/README.md)를 참고한다.
+
 두 저장소를 `balearn-be`, `balearn-fe` 디렉터리에 나란히 두고, 상위 작업 폴더에서 Compose 명령을 실행한다.
 
 | 영역 | 기존 구성 | 로컬·온프레미스 구성 | 클라우드 연결점 |
