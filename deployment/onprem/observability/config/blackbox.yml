@@ -1,0 +1,27 @@
+modules:
+  public_https:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      follow_redirects: false
+      fail_if_not_ssl: true
+
+  http_ready:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      follow_redirects: false
+
+  kakao_entry:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [302]
+      follow_redirects: false
+      fail_if_not_ssl: true
+      fail_if_header_not_matches:
+        - header: Location
+          regexp: '^https://kauth\.kakao\.com/'
+          allow_missing: false

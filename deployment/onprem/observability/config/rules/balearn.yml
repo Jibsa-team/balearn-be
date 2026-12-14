@@ -1,0 +1,88 @@
+groups:
+  - name: balearn-availability
+    rules:
+      - alert: BalearnPublicUnavailable
+        expr: probe_success{job="probe-public"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "운영 HTTPS 응답 실패"
+
+      - alert: BalearnNodeUnavailable
+        expr: probe_success{job="probe-node"} == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.node }} {{ $labels.component }} 헬스 실패"
+
+      - alert: BalearnKakaoEntryFailed
+        expr: probe_success{job="probe-kakao"} == 0
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "카카오 로그인 진입 응답 확인 필요"
+
+      - alert: BalearnCertificateExpiring
+        expr: probe_ssl_earliest_cert_expiry{job="probe-public"} - time() < 30 * 86400
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "운영 TLS 만료까지 30일 미만"
+
+  - name: balearn-operations
+    rules:
+      - alert: BalearnEdgeHighErrorRate
+        expr: |
+          sum(increase(caddy_http_request_duration_seconds_count{handler="reverse_proxy",code=~"5.."}[15m])) >= 3
+          and
+          sum(increase(caddy_http_request_duration_seconds_count{handler="reverse_proxy",code=~"5.."}[15m]))
+          / sum(increase(caddy_http_request_duration_seconds_count{handler="reverse_proxy"}[15m])) > 0.05
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "최근 15분 Caddy 5xx가 3건 이상이고 5%를 초과"
+
+      - alert: BalearnMetricsTargetDown
+        expr: up{job=~"backend|edge|host"} == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.job }} 메트릭 수집 실패"
+
+      - alert: BalearnDiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes{job="host",fstype!~"tmpfs|overlay|squashfs|ramfs"}
+          / node_filesystem_size_bytes{job="host",fstype!~"tmpfs|overlay|squashfs|ramfs"} < 0.15)
+          and node_filesystem_readonly{job="host"} == 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.node }} {{ $labels.mountpoint }} 디스크 여유 15% 미만"
+
+      - alert: BalearnQueueOverdue
+        expr: max by (queue) (balearn_queue_oldest_overdue_seconds{job="backend"}) > 300
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.queue }} 작업이 예정 시각을 5분 이상 초과"
+
+      - alert: BalearnQueueMetricsStale
+        expr: time() - balearn_queue_snapshot_unixtime{job="backend"} > 180
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "백엔드 대기열 지표 갱신 중단"
+
+      - alert: BalearnRolloutFailed
+        expr: balearn_rollout_last_success{job="host"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "최근 자동 롤링 배포 실패"
+
+      - alert: BalearnBackupUnconfirmed
+        expr: absent(balearn_backup_last_success_unixtime{job="host"}) or (time() - balearn_backup_last_success_unixtime{job="host"} > 26 * 3600)
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "최근 26시간 내 검증된 백업 성공 기록 확인 필요"

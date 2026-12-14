@@ -1,0 +1,8 @@
+services:
+  edge:
+    logging: !override
+      driver: journald
+      options:
+        tag: balearn-edge
+    ports:
+      - "${PRIVATE_IP:?}:9180:9180"

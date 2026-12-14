@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect local Balearn operations metrics
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/balearn-observability-snapshot
+ExecStart=/usr/bin/python3 /opt/balearn/observability/ops-snapshot.py --role ${BALEARN_OBS_ROLE} --output /var/lib/node_exporter/textfile_collector
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/node_exporter/textfile_collector

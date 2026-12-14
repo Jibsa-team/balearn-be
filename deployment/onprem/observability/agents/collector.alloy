@@ -1,0 +1,84 @@
+loki.source.journal "edge" {
+  matches    = "SYSLOG_IDENTIFIER=balearn-edge"
+  max_age    = "2h"
+  labels     = { service = "edge", node = sys.env("BALEARN_MONITOR_NODE") }
+  forward_to = [loki.process.edge.receiver]
+}
+
+loki.process "edge" {
+  stage.json {
+    expressions = {
+      status     = "status",
+      duration   = "duration",
+      request_id = "request_id",
+      backend    = "balearn_backend",
+      frontend   = "balearn_frontend",
+      path       = "request_path",
+    }
+  }
+  stage.regex {
+    source     = "path"
+    expression = "^/(?P<route>api|oauth2|login|ws|media|_next)(/|$)"
+  }
+  stage.template {
+    source   = "sanitized"
+    template = "status={{.status}} duration_seconds={{.duration}} route={{or .route \"web\"}} upstream={{or .backend .frontend}} request_id={{.request_id}}"
+  }
+  stage.output {
+    source = "sanitized"
+  }
+  forward_to = [loki.write.monitor.receiver]
+}
+
+loki.source.journal "backend" {
+  matches    = "SYSLOG_IDENTIFIER=balearn-backend"
+  max_age    = "2h"
+  labels     = { service = "backend", node = sys.env("BALEARN_MONITOR_NODE") }
+  forward_to = [loki.process.backend.receiver]
+}
+
+loki.process "backend" {
+  stage.regex {
+    expression = "^\\S+ +(?P<level>TRACE|DEBUG|INFO|WARN|ERROR) \\[rid:(?P<request_id>[a-fA-F0-9-]*)\\] +[0-9]+ +--- +\\[[^\\]]*\\] +\\[[^\\]]*\\] +(?P<logger>[a-zA-Z0-9_.$]+) +:"
+  }
+  stage.template {
+    source   = "sanitized"
+    template = "{{if .level}}level={{.level}} logger={{.logger}} request_id={{.request_id}}{{else}}event=process_output{{end}}"
+  }
+  stage.output {
+    source = "sanitized"
+  }
+  forward_to = [loki.write.monitor.receiver]
+}
+
+loki.source.journal "rollout" {
+  matches    = "_SYSTEMD_UNIT=balearn-rolling.service"
+  max_age    = "2h"
+  labels     = { service = "rollout", node = sys.env("BALEARN_MONITOR_NODE") }
+  forward_to = [loki.process.rollout.receiver]
+}
+
+loki.process "rollout" {
+  stage.regex {
+    expression = "(?P<event>HTTP Error [0-9]{3}|Failed|Finished|Starting|Started|green:|blue:)"
+  }
+  stage.template {
+    source   = "sanitized"
+    template = "event={{or .event \"process_output\"}}"
+  }
+  stage.output {
+    source = "sanitized"
+  }
+  forward_to = [loki.write.monitor.receiver]
+}
+
+loki.write "monitor" {
+  endpoint {
+    url = sys.env("BALEARN_LOG_PUSH_URL")
+    tls_config {
+      ca_file   = sys.env("BALEARN_LOG_SERVER_CA")
+      cert_file = sys.env("BALEARN_LOG_AGENT_CERT")
+      key_file  = sys.env("BALEARN_LOG_AGENT_KEY")
+    }
+  }
+}
