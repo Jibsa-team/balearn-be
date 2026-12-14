@@ -12,11 +12,16 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 @EnableWebSocketMessageBroker
 class WebSocketConfig(
     private val jwtInterceptor: JwtInterceptor,
+    private val chatDeliveryAuthorization: ChatDeliveryAuthorization,
     @Value("\${balearn.web.allowed-origins}") private val allowedOrigins: Array<String>
 ) : WebSocketMessageBrokerConfigurer {
 
     override fun configureClientInboundChannel(registration: ChannelRegistration) {
         registration.interceptors(jwtInterceptor)
+    }
+
+    override fun configureClientOutboundChannel(registration: ChannelRegistration) {
+        registration.interceptors(chatDeliveryAuthorization)
     }
 
     override fun configureMessageBroker(registry: MessageBrokerRegistry) {
