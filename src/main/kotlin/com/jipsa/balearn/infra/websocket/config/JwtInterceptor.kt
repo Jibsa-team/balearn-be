@@ -19,7 +19,8 @@ class JwtInterceptor(
     private val jwtValidator: JwtValidator,
     private val jwtProvider: JwtProvider,
     private val userReader: UserReader,
-    private val teamUserValidator: TeamUserValidator
+    private val teamUserValidator: TeamUserValidator,
+    private val chatDeliveryAuthorization: ChatDeliveryAuthorization
 ) : ChannelInterceptor {
 
     override fun preSend(message: Message<*>, channel: MessageChannel): Message<*>? {
@@ -39,22 +40,25 @@ class JwtInterceptor(
             val userId = jwtProvider.getUserIdFromToken(token)
             val user = userReader.read(userId)
 
+            val sessionId = accessor.sessionId ?: throw CustomJwtException.JwtNotValidateException
+            chatDeliveryAuthorization.authenticate(sessionId, user.id)
             // 사용자 정보를 WebSocket 세션에 저장
             accessor.sessionAttributes?.set("user", user)
         } else if (accessor.command == StompCommand.SUBSCRIBE || accessor.command == StompCommand.SEND) {
             val user = accessor.sessionAttributes?.get("user") as? User
                 ?: throw CustomJwtException.JwtNotFountException
-            val pattern = if (accessor.command == StompCommand.SUBSCRIBE) subscription else publication
-            val teamId = accessor.destination?.let(pattern::matchEntire)?.groupValues?.get(1)?.toLongOrNull()
-                ?: throw IllegalArgumentException("Invalid chat destination")
-            teamUserValidator.validTeamUser(TeamId(teamId), user.id)
+            val teamId = if (accessor.command == StompCommand.SUBSCRIBE) {
+                chatSubscriptionTeam(accessor.destination)
+            } else {
+                accessor.destination?.let(publication::matchEntire)?.groupValues?.get(1)?.toLongOrNull()?.let(::TeamId)
+            }
+            teamUserValidator.validTeamUser(teamId ?: throw IllegalArgumentException("Invalid chat destination"), user.id)
         }
 
         return message
     }
 
     private companion object {
-        val subscription = Regex("/sub/api/chat/([0-9]+)")
         val publication = Regex("/pub/api/chat/send/([0-9]+)")
     }
 }
