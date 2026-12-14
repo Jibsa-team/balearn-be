@@ -1,0 +1,8 @@
+http://:9180 {
+    handle /metrics {
+        metrics
+    }
+    handle {
+        respond 404
+    }
+}

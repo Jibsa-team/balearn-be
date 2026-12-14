@@ -1,0 +1,87 @@
+name: balearn-observability
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=8GB
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/rules:/etc/prometheus/rules:ro
+      - ${BALEARN_TARGETS_DIR:-./targets}:/etc/prometheus/targets:ro
+      - prometheus:/prometheus
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    volumes:
+      - ${BALEARN_ALERTMANAGER_CONFIG:-./config/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - ${BALEARN_MONITOR_RUNTIME:-./runtime}:/run/balearn:ro
+      - alertmanager:/alertmanager
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.30.0
+    restart: unless-stopped
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./config/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./config/loki.yml:/etc/loki/loki.yml:ro
+      - loki:/loki
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports:
+      - "${BALEARN_GRAFANA_BIND:-127.0.0.1}:${BALEARN_GRAFANA_PORT:-3300}:3000"
+    secrets: [grafana_password]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/balearn-dashboards:ro
+      - grafana:/var/lib/grafana
+
+  log-ingest:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    profiles: [remote-logs]
+    environment:
+      BALEARN_LOG_HOST: ${BALEARN_LOG_HOST:-logs.internal.example}
+    ports:
+      - "${BALEARN_LOG_BIND:-127.0.0.1}:${BALEARN_LOG_PORT:-8443}:8443"
+    secrets: [log_server_cert, log_server_key, log_client_ca]
+    volumes:
+      - ./config/log-ingest.Caddyfile:/etc/caddy/Caddyfile:ro
+
+volumes:
+  prometheus:
+  alertmanager:
+  loki:
+  grafana:
+
+secrets:
+  grafana_password:
+    file: ${BALEARN_MONITOR_RUNTIME:-./runtime}/grafana-admin-password
+  log_server_cert:
+    file: ${BALEARN_MONITOR_RUNTIME:-./runtime}/ingest.crt
+  log_server_key:
+    file: ${BALEARN_MONITOR_RUNTIME:-./runtime}/ingest.key
+  log_client_ca:
+    file: ${BALEARN_MONITOR_RUNTIME:-./runtime}/agent-ca.crt

@@ -1,0 +1,6 @@
+services:
+  backend:
+    logging:
+      driver: journald
+      options:
+        tag: balearn-backend

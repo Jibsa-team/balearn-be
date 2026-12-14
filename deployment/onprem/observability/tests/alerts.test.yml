@@ -1,0 +1,31 @@
+rule_files:
+  - /etc/prometheus/rules/balearn.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="probe-public",instance="https://fixture.example.test/"}'
+        values: '1 0 0 0 1 1'
+      - series: 'probe_success{job="probe-node",instance="http://node:8080/actuator/health",node="blue",component="backend"}'
+        values: '1 0 0 0 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: BalearnPublicUnavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: BalearnPublicUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: probe-public
+              instance: https://fixture.example.test/
+              severity: critical
+            exp_annotations:
+              summary: "운영 HTTPS 응답 실패"
+      - eval_time: 3m
+        alertname: BalearnNodeUnavailable
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: BalearnPublicUnavailable
+        exp_alerts: []
