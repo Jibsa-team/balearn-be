@@ -17,6 +17,8 @@ import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.LocalDateTime
@@ -36,6 +38,17 @@ class ChatApi(
             ?: throw CustomUserException.UserNotAuthenticatedException
 
         chatService.sendChat(TeamId(teamId), request.message, user)
+    }
+
+    @PostMapping("/api/chat/{teamId}")
+    fun postChat(
+        @PathVariable teamId: Long,
+        @RequestBody request: ChatRequest,
+        @CurrentUser user: User
+    ): ApiResponse<ChatResponse> {
+        if (request.message.isBlank()) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        val saved = chatService.sendChat(TeamId(teamId), request.message, user)
+        return ApiResponse.success(ChatResponse.from(saved))
     }
 
     @GetMapping("/api/chat/{teamId}")

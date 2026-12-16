@@ -44,6 +44,10 @@ class TeamUserReader(
         teamUserRepository.findForUpdate(teamId, teamUserId)
             ?: throw CustomTeamUserException.TeamUserNotFoundException
 
+    fun readCurrentMember(teamId: TeamId, userId: UserId): TeamUser =
+        teamUserRepository.findByTeamIdAndUserId(teamId, userId)
+            ?: throw CustomTeamUserException.TeamUserNotValidException
+
     fun readBy(teamId: TeamId, userId: UserId): TeamUser {
         return redisRepository.getTeamUserByTeamIdAndUserId(teamId, userId)?.let {
             redisRepository.getTeamUser(it) ?: teamUserRepository.findById(it)?.let { teamUser ->
