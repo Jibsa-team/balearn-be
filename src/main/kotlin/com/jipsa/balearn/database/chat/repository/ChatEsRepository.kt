@@ -7,6 +7,7 @@ import org.springframework.data.elasticsearch.repository.ElasticsearchRepository
 
 interface ChatEsRepository : ElasticsearchRepository<ChatDocument, String> {
     fun findByTeamId(teamId: Long): List<ChatDocument>
+    fun findByTeamId(teamId: Long, pageable: Pageable): List<ChatDocument>
 
     @Query(
         """
@@ -14,15 +15,25 @@ interface ChatEsRepository : ElasticsearchRepository<ChatDocument, String> {
   "bool": {
     "must": [
       { "term": { "teamId": "?0" } },
-      { "range": { "createdAt": { "lt": "?1" } } }
+      { "bool": {
+        "minimum_should_match": 1,
+        "should": [
+          { "range": { "createdAt": { "lt": "?1" } } },
+          { "bool": { "filter": [
+            { "term": { "createdAt": "?1" } },
+            { "range": { "id": { "lt": "?2" } } }
+          ] } }
+        ]
+      } }
     ]
   }
 }
 """
     )
-    fun findByTeamIdAndCreatedAtBefore(
+    fun findHistory(
         teamId: Long,
         createdAt: String,
+        cursorId: String,
         pageable: Pageable
     ): List<ChatDocument>
 

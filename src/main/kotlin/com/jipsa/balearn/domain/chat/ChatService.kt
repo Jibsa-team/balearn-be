@@ -7,8 +7,6 @@ import com.jipsa.balearn.domain.team_user.TeamUserValidator
 import com.jipsa.balearn.domain.user.User
 import com.jipsa.balearn.infra.redis.ChatPublisher
 import org.slf4j.LoggerFactory
-import org.springframework.data.domain.PageRequest
-import org.springframework.data.domain.Sort
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -52,19 +50,9 @@ class ChatService(
         chatPublisher.publish(chat)
     }
 
-    fun getChatList(user: User, teamId: TeamId, cursor: LocalDateTime?, size: Int): List<Chat> {
+    fun getChatList(user: User, teamId: TeamId, cursor: LocalDateTime?, size: Int, cursorId: String?): List<Chat> {
         teamUserValidator.validTeamUser(teamId, user.id)
-        val chatList =
-            chatReader.readInRedis(teamId, cursor, PageRequest.of(0, size, Sort.by(Sort.Direction.DESC, "createdAt")))
-        if (chatList.size < size) {
-            val newCursor = chatList.lastOrNull()?.createdAt
-            return chatList + chatReader.readInElasticsearch(
-                teamId,
-                newCursor ?: cursor,
-                PageRequest.of(0, size - chatList.size, Sort.by(Sort.Direction.DESC, "createdAt"))
-            )
-        }
-        return chatList
+        return chatReader.history(teamId, cursor, cursorId, size)
     }
 
     @Scheduled(fixedDelay = 60_000)
