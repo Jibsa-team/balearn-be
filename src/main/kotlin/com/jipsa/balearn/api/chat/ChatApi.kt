@@ -13,6 +13,8 @@ import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.handler.annotation.Payload
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor
+import org.springframework.http.HttpStatus
+import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestParam
@@ -41,14 +43,19 @@ class ChatApi(
         @PathVariable teamId: Long,
         @RequestParam size: Int?,
         @RequestParam cursor: LocalDateTime?,
+        @RequestParam cursorId: String?,
         @CurrentUser user: User
     ): ApiResponse<ChatListResponse> {
-        val chatList = chatService.getChatList(user, TeamId(teamId), cursor, size ?: 10)
+        if (cursorId != null && (cursor == null || !cursorId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid chat cursor")
+        }
+        val chatList = chatService.getChatList(user, TeamId(teamId), cursor, size ?: 10, cursorId)
 
         return ApiResponse.success(
             ChatListResponse(
                 contents = chatList.map { ChatResponse.from(it) },
-                cursor = chatList.lastOrNull()?.createdAt
+                cursor = chatList.lastOrNull()?.createdAt,
+                cursorId = chatList.lastOrNull()?.stableId()
             )
         )
     }

@@ -25,10 +25,15 @@ class ChatRepositoryAdaptor(
 ) : ChatRepository {
     private val logger = LoggerFactory.getLogger(javaClass)
 
-    override fun findByTeamIdAndCursor(teamId: TeamId, cursor: LocalDateTime, pageable: Pageable): List<Chat> {
-        return chatEsRepository.findByTeamIdAndCreatedAtBefore(
+    override fun findByTeamIdAndCursor(teamId: TeamId, cursor: LocalDateTime?, cursorId: String?, pageable: Pageable): List<Chat> {
+        if (cursor == null) {
+            return chatEsRepository.findByTeamId(teamId.value, pageable).map { it.toDomain() }
+        }
+        return chatEsRepository.findHistory(
             teamId.value,
-            cursor.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS")),
+            cursor.truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS")),
+            cursorId.orEmpty(),
             pageable
         )
             .map { it.toDomain() }
