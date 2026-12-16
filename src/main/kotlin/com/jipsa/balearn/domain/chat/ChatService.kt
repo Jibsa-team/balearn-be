@@ -28,8 +28,8 @@ class ChatService(
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     @Transactional
-    fun sendChat(teamId: TeamId, message: String, user: User) {
-        val teamUser = teamUserReader.readBy(teamId, user.id)
+    fun sendChat(teamId: TeamId, message: String, user: User): Chat {
+        val teamUser = teamUserReader.readCurrentMember(teamId, user.id)
         val sentAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
         val now = LocalDateTime.ofInstant(sentAt, ZoneId.systemDefault())
         val chat = Chat(
@@ -48,6 +48,7 @@ class ChatService(
             logger.warn("Could not update the chat notification for team {}", teamId.value, error)
         }
         chatPublisher.publish(chat)
+        return chat
     }
 
     fun getChatList(user: User, teamId: TeamId, cursor: LocalDateTime?, size: Int, cursorId: String?): List<Chat> {
