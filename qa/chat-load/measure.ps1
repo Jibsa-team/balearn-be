@@ -2,6 +2,7 @@
 param([switch]$Stress, [switch]$SwitchNode)
 $ErrorActionPreference = 'Stop'
 $project = 'balearn-load-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+$driver = $null
 $previousSecret = $env:CHAT_QA_SECRET
 $bytes = New-Object byte[] 48
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -44,5 +45,12 @@ try {
         }
     }
 } finally {
-    try { Invoke-ChatCompose down --volumes } finally { $env:CHAT_QA_SECRET = $previousSecret }
+    try {
+        if ($driver -match '^[a-f0-9]{12,64}$') {
+            $owner = docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' $driver
+            if ($owner -eq $project) { docker rm -f $driver | Out-Null }
+        }
+    } finally {
+        try { Invoke-ChatCompose down --volumes } finally { $env:CHAT_QA_SECRET = $previousSecret }
+    }
 }
