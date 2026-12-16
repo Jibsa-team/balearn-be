@@ -45,7 +45,10 @@ class ChatReader(
         // Trimming Redis by rank can split a millisecond across the cache and archive.
         if (cached.size > size) {
             val boundary = cached[size - 1].createdAt!!.toEpochMillis()
-            if (boundary > cached.last().createdAt!!.toEpochMillis()) return cached.take(size)
+            // A tie in the limited read is not necessarily the oldest score in Redis.
+            if (boundary > cached.last().createdAt!!.toEpochMillis() ||
+                redisRepository.hasChatBefore(key, boundary)
+            ) return cached.take(size)
         }
 
         val archived = chatRepository.findByTeamIdAndCursor(teamId, cursor, cursorId, page)

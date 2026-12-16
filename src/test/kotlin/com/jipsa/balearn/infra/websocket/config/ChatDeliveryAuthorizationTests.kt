@@ -1,7 +1,7 @@
 package com.jipsa.balearn.infra.websocket.config
 
 import com.jipsa.balearn.domain.team.TeamId
-import com.jipsa.balearn.domain.team_user.TeamUserRepository
+import com.jipsa.balearn.database.chat.repository.ChatMembershipStore
 import com.jipsa.balearn.domain.user.UserId
 import com.jipsa.balearn.infra.jwt.exception.CustomJwtException
 import org.junit.jupiter.api.Test
@@ -21,7 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class ChatDeliveryAuthorizationTests {
-    private val memberships = mock(TeamUserRepository::class.java)
+    private val memberships = mock(ChatMembershipStore::class.java)
     private val team = TeamId(7)
     private val formerMember = UserId(11)
     private val activeMember = UserId(12)
@@ -29,8 +29,8 @@ class ChatDeliveryAuthorizationTests {
 
     @Test
     fun `existing subscriptions follow current membership on each broker node`() {
-        `when`(memberships.existsByTeamIdAndUserId(team, formerMember)).thenReturn(true)
-        `when`(memberships.existsByTeamIdAndUserId(team, activeMember)).thenReturn(true)
+        `when`(memberships.isMember(team, formerMember)).thenReturn(true)
+        `when`(memberships.isMember(team, activeMember)).thenReturn(true)
 
         Node().use { blue ->
             Node().use { green ->
@@ -42,7 +42,7 @@ class ChatDeliveryAuthorizationTests {
                     node.delivered.clear()
                 }
 
-                `when`(memberships.existsByTeamIdAndUserId(team, formerMember)).thenReturn(false)
+                `when`(memberships.isMember(team, formerMember)).thenReturn(false)
 
                 for (node in listOf(blue, green)) {
                     node.publish()

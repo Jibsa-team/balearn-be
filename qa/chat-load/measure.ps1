@@ -1,5 +1,10 @@
 # Run from a checkout with Docker Compose v2. No production host input.
-param([switch]$Stress, [switch]$SwitchNode)
+[CmdletBinding(DefaultParameterSetName='standard')]
+param(
+    [Parameter(ParameterSetName="standard")][switch]$Stress,
+    [Parameter(ParameterSetName="switch")][switch]$SwitchNode,
+    [Parameter(ParameterSetName="restart")][switch]$RepeatStart
+)
 $ErrorActionPreference = 'Stop'
 $project = 'balearn-load-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
 $driver = $null
@@ -33,7 +38,18 @@ try {
     }
     $stages = @('10 1 12', '10 10 12', '50 10 12', '100 10 12', '300 10 12', '100 10 15 1')
     if ($Stress) { $stages += @('10 50 12', '10 100 12', '50 50 12', '100 50 12', '300 50 12') }
+    if ($RepeatStart) { $stages = @('10 100 12') * 6 }
+    $index = 0
     foreach ($stage in $stages) {
+        if ($RepeatStart) {
+            if ($index % 2 -eq 0) {
+                if ($index -gt 0) { Invoke-ChatCompose up -d --wait --force-recreate blue green }
+                Write-Output "After start, round $([int]($index / 2) + 1)"
+            } else {
+                Write-Output "After warmup"
+            }
+            $index++
+        }
         if ($env:OS -eq 'Windows_NT' -and (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory -lt 2200000) {
             throw "Not enough free host memory"
         }

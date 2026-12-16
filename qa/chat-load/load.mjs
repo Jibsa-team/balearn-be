@@ -126,7 +126,11 @@ async function main() {
   const delivery = rows.flatMap(s => [...s.received.values()]);
   const ack = rows.map(s => s.ack).filter(Number.isFinite);
   const missing = users*rows.length-delivery.length;
-  const result = {users,rate,seconds,nodes,sent:rows.length,delivered:delivery.length,missing,duplicates,failed,closes,
+  const phase95 = (items) => ({
+    ack: pct(items.map(s => s.ack).filter(Number.isFinite), .95),
+    delivery: pct(items.flatMap(s => [...s.received.values()]), .95)
+  });
+  const result = {first2s:phase95(rows.slice(0,2*rate)),later:phase95(rows.slice(2*rate)),users,rate,seconds,nodes,sent:rows.length,delivered:delivery.length,missing,duplicates,failed,closes,
     ack95:pct(ack,.95),delivery50:pct(delivery,.5),delivery95:pct(delivery,.95),delivery99:pct(delivery,.99),
     historyCount:history.length,history95:pct(history,.95),driverLag:Math.round(maxLag)};
   console.log(JSON.stringify(result));

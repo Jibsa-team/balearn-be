@@ -1,5 +1,7 @@
 package com.jipsa.balearn.domain.team_user
 
+import com.jipsa.balearn.database.chat.repository.ChatMembershipStore
+import com.jipsa.balearn.domain.chat.Sender
 import com.jipsa.balearn.database.team.entity.TeamEntity
 import com.jipsa.balearn.database.team.entity.TeamInfoVO
 import com.jipsa.balearn.database.team_user.entity.TeamUserEntity
@@ -25,6 +27,7 @@ import kotlin.test.assertNull
 
 @SpringBootTest
 class TeamOwnershipIntegrationTests @Autowired constructor(
+    private val chats: ChatMembershipStore,
     private val entityManager: EntityManager,
     private val transaction: TransactionTemplate,
     private val repository: TeamUserRepository,
@@ -77,6 +80,28 @@ class TeamOwnershipIntegrationTests @Autowired constructor(
         assertFailsWith<IllegalArgumentException> { validator.validOwner(owner.team.id, owner.user.id) }
         val successor = listOf(first, second).single { it.id == promoted }
         validator.validOwner(owner.team.id, successor.user.id)
+    }
+
+    @Test
+    fun `chat sender and recipient checks track committed changes without cached membership`() = withTeam { owner, member, _ ->
+        val id = owner.team.id
+        assertEquals(Sender.from(member), chats.sender(id, member.user.id))
+        assertEquals(true, chats.isMember(id, member.user.id))
+        assertEquals(false, chats.isMember(TeamId(-1), member.user.id))
+        assertNull(chats.sender(TeamId(-1), member.user.id))
+        try {
+            transaction.executeWithoutResult {
+                entityManager.createNativeQuery("UPDATE team_users SET role = 'EX_MEMBER' WHERE id = ?1")
+                    .setParameter(1, member.id.value).executeUpdate()
+            }
+            assertNull(chats.sender(id, member.user.id))
+            assertEquals(false, chats.isMember(id, member.user.id))
+        } finally {
+            transaction.executeWithoutResult {
+                entityManager.createNativeQuery("UPDATE team_users SET role = 'MEMBER' WHERE id = ?1")
+                    .setParameter(1, member.id.value).executeUpdate()
+            }
+        }
     }
 
     private fun roles(team: TeamId): Map<TeamUserId, TeamUserRole> =

@@ -1,7 +1,7 @@
 package com.jipsa.balearn.infra.websocket.config
 
 import com.jipsa.balearn.domain.team.TeamId
-import com.jipsa.balearn.domain.team_user.TeamUserRepository
+import com.jipsa.balearn.database.chat.repository.ChatMembershipStore
 import com.jipsa.balearn.domain.user.UserId
 import com.jipsa.balearn.infra.jwt.exception.CustomJwtException
 import org.springframework.context.event.EventListener
@@ -21,7 +21,7 @@ internal fun chatSubscriptionTeam(destination: String?): TeamId? =
     destination?.let(chatSubscription::matchEntire)?.groupValues?.get(1)?.toLongOrNull()?.let(::TeamId)
 
 @Component
-class ChatDeliveryAuthorization(private val memberships: TeamUserRepository) : ExecutorChannelInterceptor {
+class ChatDeliveryAuthorization(private val memberships: ChatMembershipStore) : ExecutorChannelInterceptor {
     private val authenticatedSessions = ConcurrentHashMap<String, UserId>()
 
     internal fun authenticate(sessionId: String, userId: UserId) {
@@ -43,6 +43,6 @@ class ChatDeliveryAuthorization(private val memberships: TeamUserRepository) : E
         val userId = authenticatedSessions[sessionId] ?: return null
 
         // The shared database reflects membership changes made on either node.
-        return message.takeIf { memberships.existsByTeamIdAndUserId(teamId, userId) }
+        return message.takeIf { memberships.isMember(teamId, userId) }
     }
 }
