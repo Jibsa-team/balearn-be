@@ -1,5 +1,8 @@
 package com.jipsa.balearn.database.notification
 
+import com.jipsa.balearn.domain.notification.ChatAlert
+import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Transactional
 import com.jipsa.balearn.domain.notification.InboxNotification
 import com.jipsa.balearn.domain.notification.NotificationKind
 import com.jipsa.balearn.domain.notification.NotificationPreferences
@@ -94,20 +97,33 @@ class NotificationStore(private val jdbc: NamedParameterJdbcTemplate) {
         )
     }
 
-    fun appendChat(teamId: Long, actorId: Long, messageId: String, sentAt: LocalDateTime) {
+    fun appendChat(teamId: Long, actorId: Long, messageId: String, sentAt: LocalDateTime) =
+        appendChat(teamId, ChatAlert(actorId, messageId, sentAt), null)
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    internal fun appendChat(teamId: Long, latest: ChatAlert, other: ChatAlert?) {
         jdbc.update(
             """
             $INSERT
-            SELECT m.id, 'chat', 'CHAT', NULL, :messageId, '새 채팅 메시지가 있어요.', :sentAt, NULL
-            FROM team_users m LEFT JOIN notification_preferences p ON p.team_user_id = m.id
-            WHERE m.team_id = :teamId AND m.user_id <> :actorId AND m.role <> 'EX_MEMBER'
-              AND COALESCE(p.chat_enabled, true) = true
+            SELECT recipient, 'chat', 'CHAT', NULL, incoming_id, '새 채팅 메시지가 있어요.', incoming_at, NULL
+            FROM (
+              SELECT m.id AS recipient,
+                     IF(m.user_id = :actorId, :otherId, :messageId) AS incoming_id,
+                     IF(m.user_id = :actorId, :otherAt, :sentAt) AS incoming_at
+              FROM team_users m LEFT JOIN notification_preferences p ON p.team_user_id = m.id
+              WHERE m.team_id = :teamId AND (m.user_id <> :actorId OR :hasOther)
+                AND m.role <> 'EX_MEMBER' AND COALESCE(p.chat_enabled, true) = true
+            ) incoming
+            ORDER BY recipient
             ON DUPLICATE KEY UPDATE
               read_at = IF($NEWER_CHAT, NULL, read_at),
-              source_ref = IF($NEWER_CHAT, :messageId, source_ref),
-              occurred_at = GREATEST(occurred_at, :sentAt)
+              source_ref = IF($NEWER_CHAT, incoming_id, source_ref),
+              occurred_at = GREATEST(occurred_at, incoming_at)
             """.trimIndent(),
-            mapOf("teamId" to teamId, "actorId" to actorId, "messageId" to messageId, "sentAt" to sentAt)
+            mapOf(
+                "teamId" to teamId, "actorId" to latest.actor, "messageId" to latest.id, "sentAt" to latest.sentAt,
+                "hasOther" to (other != null), "otherId" to (other ?: latest).id, "otherAt" to (other ?: latest).sentAt
+            )
         )
     }
 
@@ -162,7 +178,7 @@ class NotificationStore(private val jdbc: NamedParameterJdbcTemplate) {
     private companion object {
         const val INSERT = "INSERT INTO in_app_notifications (team_user_id, event_key, kind, target_id, source_ref, summary, occurred_at, read_at)"
         const val SKIP_DUPLICATE = "ON DUPLICATE KEY UPDATE event_key = in_app_notifications.event_key"
-        const val NEWER_CHAT = "(:sentAt > occurred_at OR (:sentAt = occurred_at AND :messageId > source_ref))"
+        const val NEWER_CHAT = "(incoming_at > occurred_at OR (incoming_at = occurred_at AND incoming_id > source_ref))"
         const val MARK_READ = """
             UPDATE in_app_notifications n JOIN team_users m ON m.id = n.team_user_id
             SET n.read_at = UTC_TIMESTAMP(6)

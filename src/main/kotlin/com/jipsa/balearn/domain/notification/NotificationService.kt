@@ -4,7 +4,6 @@ import com.jipsa.balearn.database.notification.NotificationStore
 import com.jipsa.balearn.domain.team_user.exception.CustomTeamUserException
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -14,6 +13,7 @@ import java.time.ZoneId
 
 @Service
 class NotificationService(private val store: NotificationStore) {
+    private val chatWrites = ChatNotificationBatcher(store::appendChat)
     fun inbox(userId: Long, page: Int, unreadOnly: Boolean): NotificationPage {
         require(page in 0..2_000) { "알림 페이지가 유효하지 않습니다." }
         val items = store.list(userId, page * PAGE_SIZE, PAGE_SIZE + 1, unreadOnly)
@@ -47,9 +47,8 @@ class NotificationService(private val store: NotificationStore) {
     fun clearOldScheduleReminder(teamId: Long, scheduleId: Long) =
         store.removeUnreadScheduleReminder(teamId, scheduleId)
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun chatMessage(teamId: Long, actorId: Long, messageId: String, sentAt: Instant) =
-        store.appendChat(teamId, actorId, messageId, LocalDateTime.ofInstant(sentAt, ZoneOffset.UTC))
+        chatWrites.submit(teamId, ChatAlert(actorId, messageId, LocalDateTime.ofInstant(sentAt, ZoneOffset.UTC)))
 
     @Scheduled(fixedDelay = 60_000)
     fun sendScheduleReminders() = store.appendScheduleReminders(LocalDateTime.now(SEOUL))

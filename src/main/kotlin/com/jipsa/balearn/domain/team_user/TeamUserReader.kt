@@ -5,6 +5,7 @@ import com.jipsa.balearn.domain.team_user.exception.CustomTeamUserException
 import com.jipsa.balearn.domain.user.UserId
 import com.jipsa.balearn.infra.redis.repository.RedisRepository
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 
 @Component
 class TeamUserReader(
@@ -44,6 +45,7 @@ class TeamUserReader(
         teamUserRepository.findForUpdate(teamId, teamUserId)
             ?: throw CustomTeamUserException.TeamUserNotFoundException
 
+    @Transactional(readOnly = true)
     fun readCurrentMember(teamId: TeamId, userId: UserId): TeamUser =
         teamUserRepository.findByTeamIdAndUserId(teamId, userId)
             ?: throw CustomTeamUserException.TeamUserNotValidException

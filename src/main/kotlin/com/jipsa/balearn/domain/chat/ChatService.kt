@@ -9,7 +9,6 @@ import com.jipsa.balearn.infra.redis.ChatPublisher
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
 import java.time.Instant
 import java.time.ZoneId
@@ -27,7 +26,8 @@ class ChatService(
     private val notifications: NotificationService
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
-    @Transactional
+
+    // Release the membership read connection before Redis and the notification transaction.
     fun sendChat(teamId: TeamId, message: String, user: User): Chat {
         val teamUser = teamUserReader.readCurrentMember(teamId, user.id)
         val sentAt = Instant.now().truncatedTo(ChronoUnit.MICROS)

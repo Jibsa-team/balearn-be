@@ -116,6 +116,29 @@ class NotificationIntegrationTests @Autowired constructor(
         assertEquals(0L, store.unreadCount(receiver.user.id))
     }
 
+    @Test
+    fun `batched chat keeps the latest other sender for each recipient and ignores older batches`() {
+        val team = team()
+        val first = member(team, TeamUserRole.OWNER)
+        val last = member(team)
+        val third = member(team)
+        val muted = member(team)
+        entityManager.flush()
+        store.savePreferences(muted.id, NotificationPreferences(chatEnabled = false))
+        val time = LocalDateTime.of(2026, 12, 16, 1, 2, 3, 123456000)
+        val previous = ChatAlert(first.user.id, "a", time)
+        val latest = ChatAlert(last.user.id, "b", time)
+        store.appendChat(team.id, latest, previous)
+        store.appendChat(team.id, previous, null)
+        store.markChatRead(last.user.id, team.id, previous.id)
+        store.markChatRead(first.user.id, team.id, latest.id)
+        store.markChatRead(third.user.id, team.id, latest.id)
+        for (recipient in listOf(first, last, third)) {
+            assertTrue(inbox(recipient.user.id).single().readAt != null)
+        }
+        assertTrue(inbox(muted.user.id).isEmpty())
+    }
+
     private fun inbox(userId: Long) = store.list(userId, 0, 20, false)
 
     private fun team() = TeamEntity(0, TeamInfoVO("Notification QA", "")).persist()
