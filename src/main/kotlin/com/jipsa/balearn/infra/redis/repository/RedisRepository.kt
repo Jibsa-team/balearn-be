@@ -124,6 +124,9 @@ class RedisRepository(
         operationZSet.add(key, tupleSet)
     }
 
+    fun hasChatBefore(key: String, millisecond: Double): Boolean =
+        (operationZSet.count(key, Double.NEGATIVE_INFINITY, millisecond - 1) ?: 0L) > 0
+
     fun getChatZSetValue(key: String, startScore: Double, endScore: Double, pageable: Pageable): Set<Chat> {
         operationZSet.reverseRangeByScore(
             key,

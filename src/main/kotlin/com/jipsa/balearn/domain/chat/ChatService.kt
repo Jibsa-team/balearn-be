@@ -2,14 +2,13 @@ package com.jipsa.balearn.domain.chat
 
 import com.jipsa.balearn.domain.notification.NotificationService
 import com.jipsa.balearn.domain.team.TeamId
-import com.jipsa.balearn.domain.team_user.TeamUserReader
-import com.jipsa.balearn.domain.team_user.TeamUserValidator
+import com.jipsa.balearn.database.chat.repository.ChatMembershipStore
+import com.jipsa.balearn.domain.team_user.exception.CustomTeamUserException
 import com.jipsa.balearn.domain.user.User
 import com.jipsa.balearn.infra.redis.ChatPublisher
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
 import java.time.Instant
 import java.time.ZoneId
@@ -18,8 +17,7 @@ import java.time.temporal.ChronoUnit
 @Service
 class ChatService(
     private val chatPublisher: ChatPublisher,
-    private val teamUserReader: TeamUserReader,
-    private val teamUserValidator: TeamUserValidator,
+    private val memberships: ChatMembershipStore,
     private val chatAppender: ChatAppender,
     private val chatReader: ChatReader,
     private val chatDeleter: ChatDeleter,
@@ -27,13 +25,16 @@ class ChatService(
     private val notifications: NotificationService
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
-    @Transactional
+
+    // Release the membership read connection before Redis and the notification transaction.
     fun sendChat(teamId: TeamId, message: String, user: User): Chat {
-        val teamUser = teamUserReader.readCurrentMember(teamId, user.id)
+        val sender = memberships.sender(teamId, user.id)
+            ?: throw CustomTeamUserException.TeamUserNotValidException
         val sentAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
         val now = LocalDateTime.ofInstant(sentAt, ZoneId.systemDefault())
         val chat = Chat(
-            teamUser = teamUser,
+            teamId = teamId,
+            sender = sender,
             chatInfo = ChatInfo(
                 message,
                 ChatType.TALK
@@ -52,7 +53,7 @@ class ChatService(
     }
 
     fun getChatList(user: User, teamId: TeamId, cursor: LocalDateTime?, size: Int, cursorId: String?): List<Chat> {
-        teamUserValidator.validTeamUser(teamId, user.id)
+        if (!memberships.isMember(teamId, user.id)) throw CustomTeamUserException.TeamUserNotValidException
         return chatReader.history(teamId, cursor, cursorId, size)
     }
 

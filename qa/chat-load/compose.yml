@@ -1,0 +1,106 @@
+x-env: &env
+  SPRING_PROFILES_ACTIVE: dev,local
+  DATABASE_URL: jdbc:mysql://mysql:3306/chat_qa?useSSL=false&allowPublicKeyRetrieval=true
+  DATABASE_USER: qa
+  DATABASE_PASSWORD: local-test
+  REDIS_HOST: redis
+  REDIS_PASSWORD: local-test
+  ES_URL: http://elasticsearch:9200
+  JWT_SECRET: ${CHAT_QA_SECRET:?Generate a disposable QA secret}
+  JWT_ACCESS_TOKEN_VALIDITY: "3600000"
+  BACKEND_URL: http://blue:8080
+  FRONTEND_URL: http://localhost:3000
+  MEDIA_STORAGE_PROVIDER: local
+  MEDIA_LOCAL_DIRECTORY: /tmp/qa-media
+  KAKAO_CLIENT_ID: qa
+  KAKAO_CLIENT_SECRET: qa
+  GB_CLIENT_ID: qa
+  GB_CLIENT_SECRET: qa
+  GOOGLE_CLIENT_ID: qa
+  GOOGLE_CLIENT_SECRET: qa
+
+x-server: &server
+  image: eclipse-temurin:17-jdk-jammy
+  cpus: 2
+  mem_limit: 704m
+  environment: *env
+  volumes: [build:/build:ro]
+  command: [bash, -ec, "exec java -Xms96m -Xmx480m -jar /build/libs/*.jar"]
+  healthcheck:
+    test: ["CMD-SHELL","curl -fsS http://localhost:8080/actuator/health"]
+    interval: 5s
+    retries: 30
+    timeout: 4s
+
+services:
+  mysql:
+    image: mysql:8.0
+    cpus: 1
+    mem_limit: 512m
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: chat_qa
+      MYSQL_USER: qa
+      MYSQL_PASSWORD: local-test
+    healthcheck:
+      test: ["CMD-SHELL","MYSQL_PWD=local-test mysql -h127.0.0.1 -uqa -e 'SELECT 1' chat_qa"]
+      interval: 4s
+      retries: 40
+  redis:
+    image: redis:7-alpine
+    cpus: 0.25
+    mem_limit: 192m
+    command: [redis-server, --appendonly, "yes", --requirepass, local-test]
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.10.2
+    cpus: 0.75
+    mem_limit: 900m
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:9200/_cluster/health"]
+      interval: 5s
+      retries: 40
+  cache:
+    image: eclipse-temurin:17-jdk-jammy
+    networks: [downloads]
+    working_dir: /workspace
+    cpus: 3
+    mem_limit: 2800m
+    volumes:
+      - ../../:/workspace:ro
+      - build:/workspace/build
+      - gradle:/root/.gradle
+    command: [java, -classpath, gradle/wrapper/gradle-wrapper.jar, org.gradle.wrapper.GradleWrapperMain, --project-cache-dir, /root/.gradle/load-project, --no-daemon, --max-workers=2, bootJar, test, --tests, "*ChatIdentityTests"]
+  build:
+    image: eclipse-temurin:17-jdk-jammy
+    environment:
+      <<: *env
+      CHAT_LOAD_FIXTURE: isolated
+    working_dir: /workspace
+    cpus: 3
+    mem_limit: 2800m
+    volumes:
+      - ../../:/workspace:ro
+      - build:/workspace/build
+      - gradle:/root/.gradle
+      - fixture:/fixture
+    command: [java, -classpath, gradle/wrapper/gradle-wrapper.jar, org.gradle.wrapper.GradleWrapperMain, --project-cache-dir, /root/.gradle/load-project, --no-daemon, --max-workers=2, --offline, cleanTest, bootJar, test, --tests, "*ChatLoadFixture"]
+  blue: *server
+  green: *server
+  driver:
+    image: node:26-bookworm-slim
+    cpus: 2
+    mem_limit: 512m
+    volumes: [fixture:/fixture:ro, "./:/qa:ro"]
+    entrypoint: [node, /qa/load.mjs]
+networks:
+  downloads: {}
+  default:
+    internal: true
+volumes:
+  fixture:
+  gradle:
+  build:

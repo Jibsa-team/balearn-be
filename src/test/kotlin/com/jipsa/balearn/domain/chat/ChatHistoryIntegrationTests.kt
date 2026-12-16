@@ -6,6 +6,8 @@ import com.jipsa.balearn.domain.team.TeamId
 import com.jipsa.balearn.domain.team_user.TeamUserId
 import com.jipsa.balearn.domain.team_user.TeamUserRole
 import com.jipsa.balearn.infra.redis.repository.RedisRepository
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations
@@ -49,6 +51,10 @@ class ChatHistoryIntegrationTests @Autowired constructor(
         }
         try {
             appender.appendInRedisBatch(team, chats.shuffled())
+            val unusedArchive = mock(ChatRepository::class.java)
+            val cached = ChatReader(unusedArchive, redis).history(team, null, null, 50)
+            assertEquals(expected.take(50).map { it.stableId() }, cached.map { it.stableId() })
+            verifyNoInteractions(unusedArchive)
             verify(50)
             verify(1)
             archive.saveChatsBulk(chats)
