@@ -40,9 +40,17 @@ def infra_status(backup_marker):
         if epoch.isdecimal() and "Result" in props:
             yield f"balearn_rollout_last_run_unixtime {epoch}"
             yield f"balearn_rollout_last_success {int(props['Result'] == 'success')}"
-    if backup_marker.is_file():
-        backup = backup_marker.read_text(encoding="ascii").strip()
-        if backup.isascii() and backup.isdecimal() and 0 < int(backup) <= time.time():
+    # Always replace the previous snapshot. A missing sample triggers the backup alert.
+    try:
+        if not backup_marker.is_file():
+            return
+        with backup_marker.open("rb") as stream:
+            raw_marker = stream.read(32)
+    except OSError:
+        return
+    if re.fullmatch(rb"[0-9]{1,19}\r?\n?", raw_marker):
+        backup = int(raw_marker)
+        if 0 < backup <= time.time():
             yield f"balearn_backup_last_success_unixtime {backup}"
 
 
