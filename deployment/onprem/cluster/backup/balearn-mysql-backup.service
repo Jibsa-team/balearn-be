@@ -1,0 +1,16 @@
+[Unit]
+Description=Verified Balearn MySQL snapshot
+Requires=docker.service
+After=docker.service network-online.target
+RequiresMountsFor=/mnt/balearn-backup
+
+[Service]
+Type=oneshot
+StateDirectory=balearn-observability
+StateDirectoryMode=0700
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=45min
+ExecStart=/bin/bash /opt/balearn/cluster/backup/mysql-backup.sh
