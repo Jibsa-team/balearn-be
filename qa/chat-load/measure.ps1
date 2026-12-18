@@ -16,6 +16,18 @@ function Invoke-ChatCompose {
     & docker compose -p $project -f "$PSScriptRoot/compose.yml" @args
     if ($LASTEXITCODE -ne 0) { throw "Load test stopped. Check the most recent stage." }
 }
+function Get-ChatLockCounters {
+    $sql = "SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_row_lock_waits','Innodb_row_lock_time')"
+    $rows = Invoke-ChatCompose exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" -N -B -e "$1"' sh $sql
+    $counts = @{}
+    foreach ($row in $rows) {
+        if ($row -match '^(Innodb_row_lock_waits|Innodb_row_lock_time)\s+(\d+)$') {
+            $counts[$Matches[1]] = [long]$Matches[2]
+        }
+    }
+    if ($counts.Count -ne 2) { throw "Incomplete MySQL lock counters" }
+    return $counts
+}
 try {
     [void][IO.Directory]::CreateDirectory("$PSScriptRoot/../../build")
     Invoke-ChatCompose run --rm --no-deps cache
@@ -54,7 +66,16 @@ try {
             throw "Not enough free host memory"
         }
         $params = $stage.Split(' ')
-        Invoke-ChatCompose run --rm --no-deps driver @params
+        $before = Get-ChatLockCounters
+        try {
+            Invoke-ChatCompose run --rm --no-deps driver @params
+        } finally {
+            $after = Get-ChatLockCounters
+            [ordered]@{
+                rowWaits = $after.Innodb_row_lock_waits - $before.Innodb_row_lock_waits
+                rowWaitMs = $after.Innodb_row_lock_time - $before.Innodb_row_lock_time
+            } | ConvertTo-Json -Compress
+        }
         $events = Invoke-ChatCompose logs --no-color blue green
         if ($events | Select-String 'Could not update the chat notification|Deadlock found|Connection is not available|OutOfMemoryError| ERROR ') {
             throw "Application errors detected during $stage"
