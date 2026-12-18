@@ -6,7 +6,9 @@
 
 별도 출력인 `rowWaits`와 `rowWaitMs`는 격리 MySQL의 단계 전후 InnoDB 행 잠금 대기 건수와 누적 대기 시간(ms) 차이다. 연결 준비와 워밍업을 포함한다. 수치만으로 개별 요청의 원인이나 Hikari 연결 대기를 판단할 수 없다. 종료 시 MySQL이 살아 있어야 집계할 수 있다.
 
-테스트는 `node --test qa/chat-load/delivery.test.mjs`로 실행한다. 발신 순서대로 가장 오래된 미전달 메시지를 추적하고 완료된 기록은 지연 통계와 중복 검출을 위해 보존한다.
+테스트는 Node 26에서 `node --test qa/chat-load/delivery.test.mjs qa/chat-load/stomp.test.mjs`로 실행한다. 발신 순서대로 가장 오래된 미전달 메시지를 추적하고 완료된 기록은 지연 통계와 중복 검출을 위해 보존한다.
+
+연결이 완료된 후 STOMP ERROR 프레임을 받으면 전달 누락이 없어도 실패 처리한다. 일반 부하 시험은 오류 횟수(`stompErrors`)와 발신 중단 사유(`stomp_error`)를 기록한다. 오류 본문은 출력하지 않는다.
 
 ## 실행
 
