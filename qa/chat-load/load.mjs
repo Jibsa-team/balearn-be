@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
+import { DeliveryWindow, stopReason } from "./delivery.mjs";
 
 const [users = 10, rate = 1, seconds = 10, nodes = 2] = process.argv.slice(2).map(Number);
 if (![10, 50, 100, 300].includes(users) || ![1, 10, 50, 100].includes(rate) ||
@@ -12,7 +13,7 @@ let greenOnly = false;
 const host = i => greenOnly || i % nodes ? "green:8080" : "blue:8080";
 const run = randomUUID();
 const clients = [];
-const samples = new Map();
+const samples = new DeliveryWindow(users);
 let duplicates = 0, closes = 0, failed = 0;
 const now = () => performance.now();
 const pct = (values, p) => Math.round(values.toSorted((a,b) => a-b)[Math.ceil(values.length*p)-1] ?? -1);
@@ -55,8 +56,7 @@ function connect(i) {
 
 async function publish(n) {
   const message = run + "-" + n;
-  const sample = {start: now(), received: new Map()};
-  samples.set(message, sample);
+  const sample = samples.start(message, now());
   try {
     await api(n % users, message);
     sample.ack = now()-sample.start;
@@ -65,7 +65,7 @@ async function publish(n) {
 
 async function settle(ms) {
   const until = now()+ms;
-  while (now()<until && [...samples.values()].some(s => s.received.size < users)) await sleep(50);
+  while (now()<until && samples.oldestPending()) await sleep(50);
 }
 
 async function main() {
@@ -106,14 +106,20 @@ async function main() {
   }
   samples.clear();
   const pending = [], history = [], start = now();
-  let maxLag = 0, outstanding = 0;
+  let maxLag = 0, outstanding = 0, peakOutstanding = 0, stop = null;
   for (let i=1; i<=rate*seconds; i++) {
     const due = start + (i-1)*1000/rate;
     await sleep(Math.max(0,due-now()));
     maxLag = Math.max(maxLag,now()-due);
-    if (failed || closes || outstanding >= 32 || maxLag > 500 ||
-        [...samples.values()].some(s => s.received.size < users && now()-s.start > 3000)) break;
+    const oldest = samples.oldestPending();
+    const age = oldest ? now()-oldest.start : 0;
+    const reason = stopReason(failed, closes, outstanding, maxLag, age);
+    if (reason) {
+      stop = {reason, elapsedMs:Math.round(now()-start), outstanding, oldestMs:Math.round(age)};
+      break;
+    }
     outstanding++;
+    peakOutstanding = Math.max(peakOutstanding, outstanding);
     pending.push(publish(i).finally(() => outstanding--));
     if (i % rate === 0) {
       const t = now();
@@ -132,7 +138,7 @@ async function main() {
   });
   const result = {first2s:phase95(rows.slice(0,2*rate)),later:phase95(rows.slice(2*rate)),users,rate,seconds,nodes,sent:rows.length,delivered:delivery.length,missing,duplicates,failed,closes,
     ack95:pct(ack,.95),delivery50:pct(delivery,.5),delivery95:pct(delivery,.95),delivery99:pct(delivery,.99),
-    historyCount:history.length,history95:pct(history,.95),driverLag:Math.round(maxLag)};
+    historyCount:history.length,history95:pct(history,.95),driverLag:Math.round(maxLag),peakOutstanding,stop};
   console.log(JSON.stringify(result));
   if (missing || duplicates || failed || closes || rows.length !== rate*seconds) process.exitCode=2;
   else if (result.delivery95>300 || result.history95>300 || result.ack95>300) process.exitCode=3;
