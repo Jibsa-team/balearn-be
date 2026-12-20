@@ -6,6 +6,9 @@ param(
     [Parameter(ParameterSetName="restart")][switch]$RepeatStart
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/host-memory.ps1"
+$checkMemory = $env:OS -eq 'Windows_NT'
+if ($checkMemory) { Assert-ChatLoadMemory -Phase 'setup' }
 $project = 'balearn-load-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
 $driver = $null
 $previousSecret = $env:CHAT_QA_SECRET
@@ -31,10 +34,13 @@ function Get-ChatLockCounters {
 try {
     [void][IO.Directory]::CreateDirectory("$PSScriptRoot/../../build")
     Invoke-ChatCompose run --rm --no-deps cache
+    if ($checkMemory) { Assert-ChatLoadMemory -Phase 'start-data' }
     Invoke-ChatCompose up -d --wait mysql redis elasticsearch
     Invoke-ChatCompose run --rm --no-deps build
+    if ($checkMemory) { Assert-ChatLoadMemory -Phase 'start-nodes' }
     Invoke-ChatCompose up -d --wait blue green
     if ($SwitchNode) {
+        if ($checkMemory) { Assert-ChatLoadMemory -Phase 'switch-node' }
         $driver = (Invoke-ChatCompose run -d --no-deps driver 10 1 10 2 switch | Select-Object -Last 1).Trim()
         if ($driver -notmatch '^[a-f0-9]{12,64}$') { throw "Expected Docker container ID" }
         $deadline = (Get-Date).AddSeconds(60)
@@ -53,18 +59,19 @@ try {
     if ($RepeatStart) { $stages = @('10 100 12') * 6 }
     $index = 0
     foreach ($stage in $stages) {
+        $index++
         if ($RepeatStart) {
-            if ($index % 2 -eq 0) {
-                if ($index -gt 0) { Invoke-ChatCompose up -d --wait --force-recreate blue green }
-                Write-Output "After start, round $([int]($index / 2) + 1)"
+            if ($index % 2 -eq 1) {
+                if ($index -gt 1) {
+                    if ($checkMemory) { Assert-ChatLoadMemory -Phase "restart-$index" }
+                    Invoke-ChatCompose up -d --wait --force-recreate blue green
+                }
+                Write-Output "After start, round $(($index + 1) / 2)"
             } else {
                 Write-Output "After warmup"
             }
-            $index++
         }
-        if ($env:OS -eq 'Windows_NT' -and (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory -lt 2200000) {
-            throw "Not enough free host memory"
-        }
+        if ($checkMemory) { Assert-ChatLoadMemory -Phase "driver-$index" }
         $params = $stage.Split(' ')
         $before = Get-ChatLockCounters
         try {
