@@ -37,10 +37,23 @@ backup() (
   marker=""
 )
 
+check_storage() {
+  local target=$1 fs target_device root_device
+  [[ -d "$target" && ! -L "$target" ]] || return 1
+  mountpoint -q "$target" || return 1
+  fs=$(findmnt -rn -M "$target" -o FSTYPE) || return 1
+  case "$fs" in
+    ''|tmpfs|ramfs|devtmpfs|overlay|squashfs|proc|sysfs) return 1 ;;
+  esac
+  target_device=$(stat -c %d "$target") || return 1
+  root_device=$(stat -c %d /) || return 1
+  [[ "$target_device" != "$root_device" ]]
+}
+
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   root=/mnt/balearn-backup
-  mountpoint -q "$root" || { echo 'Backup mount unavailable' >&2; exit 1; }
   exec 9>/run/balearn-mysql-backup.lock
   flock -n 9
+  check_storage "$root" || { echo 'Backup mount unavailable or unsuitable' >&2; exit 1; }
   backup "$root" /var/lib/balearn-observability
 fi
