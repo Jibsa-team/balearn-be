@@ -13,6 +13,7 @@ let greenOnly = false;
 const host = i => greenOnly || i % nodes ? "green:8080" : "blue:8080";
 const run = randomUUID();
 const clients = [];
+const closedClients = new Set();
 const samples = new DeliveryWindow(users);
 let duplicates = 0, closes = 0, failed = 0, stompErrors = 0;
 const now = () => performance.now();
@@ -35,7 +36,7 @@ function connect(i) {
     clients.push(ws);
     const timeout = setTimeout(() => reject(Error("Connect timeout")), 15000);
     ws.onerror = () => reject(Error("WebSocket error"));
-    ws.onclose = () => { closes++; };
+    ws.onclose = () => { closes++; closedClients.add(ws); };
     ws.onopen = () => ws.send("CONNECT\naccept-version:1.2\nhost:localhost\nheart-beat:0,0\nAuthorization:Bearer " + tokens[i] + "\n\n\0");
     ws.onmessage = event => {
       const frame = event.data;
@@ -85,18 +86,22 @@ async function main() {
   await Promise.all(Array.from({length:nodes},(_,i) => api(i)));
   if (process.argv[6] === "switch") {
     if (nodes !== 2 || users !== 10) throw Error("Switch requires ten users on two nodes");
+    const blueUsers = [0, 2, 4, 6, 8];
+    if (closes) throw Error("Unexpected disconnection before node switch");
     console.log("READY_FOR_BLUE_STOP");
     const deadline = now()+90000;
     while (!stompErrors && closes < 5 && now() < deadline) await sleep(100);
     if (stompErrors) throw Error("STOMP error during node switch");
-    if (closes !== 5) throw Error("Expected exactly five Blue disconnections");
+    if (closes !== blueUsers.length || !blueUsers.every(i => closedClients.has(clients[i]))) {
+      throw Error("Expected exactly five Blue disconnections");
+    }
     greenOnly = true;
     await publish(1);
     await sleep(500);
     const missed = samples.get(run+"-1");
     if (missed.received.size !== 5) throw Error("Green delivery mismatch");
     const reconnect = now();
-    await Promise.all([0,2,4,6,8].map(async i => {
+    await Promise.all(blueUsers.map(async i => {
       await connect(i);
       const page = await api(i);
       if (page.contents.filter(m => m.message === run+"-1").length !== 1) throw Error("Recovery failed");
@@ -106,6 +111,7 @@ async function main() {
     await sleep(500);
     await publish(2);
     await settle(5000);
+    if (closes !== blueUsers.length) throw Error("Unexpected disconnection during recovery");
     if (samples.get(run+"-2").received.size !== users || stompErrors || failed || duplicates) throw Error("Delivery after switch failed");
     console.log(JSON.stringify({recovered:5,recoveryMs,delivered:users}));
     return;
