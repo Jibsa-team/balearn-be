@@ -47,7 +47,7 @@ class Cluster:
     def edge_status(self, path):
         return 503 if self.closed else 200
 
-    def drain_edge(self):
+    def drain_edge(self, recovery):
         assert self.ADMISSION.read_text() == tx.CLOSED
         self.closed = True
         self.event("drain")
@@ -56,9 +56,9 @@ class Cluster:
         self.event(command + "-" + node)
         if command != "available":
             assert self.closed
-        if command == "retire":
+        if command in ("retire", "quiesce"):
             self.running[node] = False
-        elif command == "retired":
+        elif command in ("retired", "quiesced"):
             assert not any(self.running.values())
         elif command == "resume":
             assert all(not active or self.images[n] == args[0] for n, active in self.running.items())
@@ -141,6 +141,30 @@ class TransitionTest(unittest.TestCase):
         with patch.object(c, "status", return_value=c.status("a")), self.assertRaises(RuntimeError):
             tx.transition(c, target=c.new)
         self.assertTrue(c.closed)
+
+    def test_recovery_excludes_any_live_or_restarting_process(self):
+        state = dict(Status="exited", Running=False, Restarting=False, Paused=False,
+                     Pid=0, OOMKilled=True, ExitCode=137, Error="crash")
+        tx.inactive(state)
+        for bad in (dict(Pid=7), dict(Running=True), dict(Restarting=True),
+                    dict(Paused=True), dict(Status="restarting")):
+            with self.assertRaises(RuntimeError):
+                tx.inactive(state | bad)
+        c = self.cluster()
+        tx.transition(c, target=c.new)
+        c.fail = "quiesced-b"
+        with self.assertRaises(RuntimeError):
+            tx.transition(c, restore=True)
+        self.assertTrue(c.closed)
+        self.assertEqual(c.events[-1], "quiesced-b")
+
+    def test_interrupt_opening_recloses(self):
+        c = self.cluster()
+        with patch.object(c, "route", side_effect=[None, KeyboardInterrupt()]):
+            with self.assertRaises(KeyboardInterrupt):
+                tx.transition(c, target=c.new)
+        self.assertTrue(c.closed)
+        self.assertEqual(json.loads(c.HOLD.read_text())["phase"], "reclosed")
 
     def test_reject_unclean_exit(self):
         state = dict(Status="exited", Running=False, OOMKilled=False, Error="", ExitCode=0)

@@ -17,6 +17,14 @@ def stopped(state, allowed):
         raise RuntimeError("Process did not exit cleanly")
 
 
+def inactive(state):
+    # Only for explicit recovery after a failed process, never proof of a
+    # graceful forward drain. The operator must reconcile incomplete writes.
+    if (state["Status"] not in ("exited", "created") or state["Pid"] != 0
+            or state["Running"] or state["Restarting"] or state["Paused"]):
+        raise RuntimeError("Process may still be active")
+
+
 def check_gate(cd, closed):
     for path in ("/", "/api/auth/reissue", "/oauth2/authorization/kakao",
                  "/login/oauth2/code/kakao", "/api/auth/logout", "/ws/info"):
@@ -26,11 +34,11 @@ def check_gate(cd, closed):
             break  # Only the home page is safe to probe outside maintenance.
 
 
-def fence(cd):
+def fence(cd, recovery=False):
     # Stop the actual listener gracefully. A reload alone cannot prove that the
     # previous generation has finished sending its responses. Restart fenced.
     cd.atomic(cd.ADMISSION, CLOSED)
-    cd.drain_edge()
+    cd.drain_edge(recovery)
     check_gate(cd, True)
 
 
@@ -80,12 +88,12 @@ def transition(cd, *, hold=False, target=None, restore=False):
         for sha in (old["backend"], desired["backend"]):
             cd.ssh(node, "available", sha, old["frontend"])
     mark("closing")
-    fence(cd)
+    fence(cd, restore)
     mark("retiring")
     for node in cd.NODES:
-        cd.ssh(node, "retire")
+        cd.ssh(node, "quiesce" if restore else "retire")
     for node in cd.NODES:
-        cd.ssh(node, "retired")
+        cd.ssh(node, "quiesced" if restore else "retired")
     if restore:
         # Only after all writers have stopped. This is NOT a drain timer.
         time.sleep(11)
@@ -107,8 +115,8 @@ def transition(cd, *, hold=False, target=None, restore=False):
         for node in cd.NODES:
             cd.verify(node)
         mark("restored" if restore else "switched")
-    except Exception:
-        fence(cd)
+    except BaseException:
+        fence(cd, recovery=True)
         mark("reclosed")
         raise
     # Never release the persistent interlock automatically, even after success.

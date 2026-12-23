@@ -57,11 +57,13 @@ def inspect_state(name):
     return json.loads(result.stdout)
 
 
-def retire(stop):
+def retire(stop, recovery=False):
     # The image can run Java as a child of PID 1 (sh). A plain docker stop
     # would signal only the shell and eventually force-kill the JVM.
-    if stop and inspect_state(BACKEND)["Running"]:
+    if stop:
         run("docker", "update", "--restart=no", BACKEND)
+    state = inspect_state(BACKEND)
+    if stop and state["Running"] and not state["Restarting"]:
         signal = """set -eu
 set --
 for proc in /proc/[0-9]*; do
@@ -72,12 +74,26 @@ done
 [ "$#" -eq 1 ]
 kill -TERM "$1"
 """
-        run("docker", "exec", BACKEND, "sh", "-c", signal)
+        try:
+            run("docker", "exec", BACKEND, "sh", "-c", signal)
+        except subprocess.CalledProcessError:
+            if not recovery:
+                raise
+            # A crash may race exec. Only a verified inactive process is safe.
+    if stop:
         for _ in range(75):
-            if not inspect_state(BACKEND)["Running"]:
+            state = inspect_state(BACKEND)
+            if not state["Running"] and not state["Restarting"]:
                 break
             time.sleep(1)
-    transition.stopped(inspect_state(BACKEND), (0, 143))
+    if recovery:
+        transition.inactive(state)
+        policy = run("docker", "inspect", "--format", "{{.HostConfig.RestartPolicy.Name}}",
+                     BACKEND, capture_output=True, text=True)
+        if policy.stdout.strip() != "no":
+            raise RuntimeError("Unexpected backend restart policy")
+    else:
+        transition.stopped(state, (0, 143))
 
 
 def resume(shas):
@@ -111,6 +127,8 @@ def main():
     elif len(words) == 3 and words[0] == "stage" and words[1] in COMPONENTS and SHA.fullmatch(words[2]):
         run("docker", "load", stdin=sys.stdin.buffer)
         run("docker", "image", "inspect", image(words[1], words[2]), stdout=subprocess.DEVNULL)
+    elif words in (["quiesce"], ["quiesced"]):
+        retire(words == ["quiesce"], recovery=True)
     elif words in (["retire"], ["retired"]):
         retire(words == ["retire"])
     elif len(words) == 3 and words[0] == "resume" and all(SHA.fullmatch(word) for word in words[1:]):

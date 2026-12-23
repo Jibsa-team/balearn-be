@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import signal
 import socket
 import subprocess
 import sys
@@ -52,15 +53,18 @@ def status(node):
     return json.loads(ssh(node, "status", capture_output=True, text=True).stdout)
 
 
-def drain_edge():
-    container = run(*EDGE, "ps", "-q", "edge", capture_output=True, text=True).stdout.strip()
+def drain_edge(recovery):
+    container = run(*EDGE, "ps", "--all", "-q", "edge", capture_output=True, text=True).stdout.strip()
     if not container or len(container.splitlines()) != 1:
-        raise RuntimeError("Expected one running edge")
+        raise RuntimeError("Expected one edge container")
     # Let Docker wait for graceful exit without escalating to SIGKILL.
     # A client timeout must leave the transition pending for inspection.
     run("docker", "stop", "--timeout", "-1", container)
     result = run("docker", "inspect", "--format", "{{json .State}}", container, capture_output=True)
-    transition.stopped(json.loads(result.stdout), (0,))
+    if recovery:
+        transition.inactive(json.loads(result.stdout))
+    else:
+        transition.stopped(json.loads(result.stdout), (0,))
     run(*EDGE, "start", "edge")
     for _ in range(20):
         try:
@@ -197,6 +201,10 @@ def check_interlock(prepare_only):
         raise RuntimeError("Maintenance interlock held")
 
 
+def interrupt_transition(signum, frame):
+    raise InterruptedError("Maintenance interrupted")
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
@@ -211,7 +219,11 @@ def main():
     with (STATE / "rolling.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.hold or args.cutover is not None or args.restore:
-            transition.transition(sys.modules[__name__], hold=args.hold, target=args.cutover, restore=args.restore)
+            previous_handler = signal.signal(signal.SIGTERM, interrupt_transition)
+            try:
+                transition.transition(sys.modules[__name__], hold=args.hold, target=args.cutover, restore=args.restore)
+            finally:
+                signal.signal(signal.SIGTERM, previous_handler)
             return
         check_interlock(args.prepare_only)
         if JOURNAL.exists():
