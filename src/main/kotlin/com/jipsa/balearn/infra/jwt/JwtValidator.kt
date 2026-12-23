@@ -54,12 +54,15 @@ class JwtValidator(
         validateToken(token, JwtTokenPurpose.ACCESS)
     }
 
+    fun validateReissueToken(token: String, login: Boolean) =
+        validateToken(token, if (login) JwtTokenPurpose.LOGIN else JwtTokenPurpose.REFRESH)
+
     private fun validateToken(token: String, purpose: JwtTokenPurpose) {
         val claims = try {
             parser.parseClaimsJws(token).body
         } catch (ex: Exception) {
             when (ex) {
-                is SecurityException,
+                is io.jsonwebtoken.security.SecurityException,
                 is MalformedJwtException -> throw CustomJwtException.JwtNotValidateException
 
                 is ExpiredJwtException -> throw CustomJwtException.JwtExpriedException
@@ -67,6 +70,10 @@ class JwtValidator(
                 is IllegalArgumentException -> throw CustomJwtException.JwtNotFountException
                 else -> throw CustomJwtException.JwtUnknownException
             }
+        }
+
+        if (claims.expiration == null || claims.subject?.toLongOrNull() == null) {
+            throw CustomJwtException.JwtNotValidateException
         }
 
         val tokenPurpose = if (claims.containsKey(JwtTokenPurpose.CLAIM)) {

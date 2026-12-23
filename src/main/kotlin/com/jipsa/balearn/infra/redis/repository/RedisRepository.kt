@@ -13,6 +13,9 @@ import org.springframework.data.redis.core.ZSetOperations
 import org.springframework.data.redis.core.script.DefaultRedisScript
 import org.springframework.stereotype.Repository
 import java.time.Duration
+import java.util.UUID
+import org.springframework.dao.CannotAcquireLockException
+import com.jipsa.balearn.infra.jwt.exception.CustomJwtException
 import java.util.concurrent.TimeUnit
 
 @Repository
@@ -57,6 +60,86 @@ class RedisRepository(
         private const val DATA_KEY_PREFIX = "data:"
         private const val USER_KEY_PREFIX = "user:"
         private const val TEAM_KEY_PREFIX = "team:"
+    }
+
+    private val unlock = DefaultRedisScript(
+        """
+        if redis.call('GET', KEYS[1]) == ARGV[1] then
+            return redis.call('DEL', KEYS[1])
+        end
+        return 0
+        """.trimIndent(), Long::class.javaObjectType
+    )
+
+    private val rotate = DefaultRedisScript(
+        """
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
+        if redis.call('GET', KEYS[2]) ~= ARGV[2] then return 0 end
+        redis.call('SET', KEYS[3], ARGV[3], 'PX', ARGV[4])
+        if ARGV[5] == '' then
+            redis.call('DEL', KEYS[2], KEYS[4])
+        else
+            redis.call('SET', KEYS[4], ARGV[5], 'PX', ARGV[6])
+        end
+        return 1
+        """.trimIndent(), Long::class.javaObjectType
+    )
+
+    private fun lockKey(id: UserId) = "lock:reissue:${id.value}"
+    fun graceKey(id: UserId) = "reissue:grace:${id.value}"
+
+    fun <T> withReissueLock(id: UserId, action: (String) -> T): T {
+        val key = lockKey(id)
+        val owner = UUID.randomUUID().toString()
+        val start = System.nanoTime()
+        while (System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2)) {
+            if (operationValue.setIfAbsent(key, owner, 5000, TimeUnit.MILLISECONDS) == true) {
+                try {
+                    return action(owner)
+                } finally {
+                    redisTemplate.execute(unlock, listOf(key), owner)
+                }
+            }
+            try {
+                Thread.sleep(20)
+            } catch (ex: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw CannotAcquireLockException("Reissue interrupted", ex)
+            }
+        }
+        throw CannotAcquireLockException("Reissue lock timeout")
+    }
+
+    class Grace(
+        val previousTokenHash: String,
+        val accessToken: String,
+        val refreshToken: String,
+        val accessExpiresAt: Long
+    )
+
+    fun readGrace(id: UserId): Grace? =
+        getValue(graceKey(id))?.let { objectMapper.readValue(it, Grace::class.java) }
+
+    // Check both lease ownership and the source token at commit, including after concurrent logout.
+    fun rotateToken(id: UserId, owner: String, source: String, refresh: String, validity: Long, grace: Grace?) {
+        val refreshKey = generateRefreshTokenKey(id)
+        val sourceKey = if (grace == null) generateLoginTokenKey(id) else refreshKey
+        val json = grace?.let { objectMapper.writeValueAsString(it) }.orEmpty()
+        val ttl = grace?.let { minOf(10_000L, it.accessExpiresAt - System.currentTimeMillis()) } ?: 0L
+        if (grace != null && ttl <= 0) throw CustomJwtException.JwtExpriedException
+        val result = redisTemplate.execute(
+            rotate, listOf(lockKey(id), sourceKey, refreshKey, graceKey(id)),
+            owner, source, refresh, validity.toString(), json, ttl.toString()
+        )
+        when (result) {
+            1L -> return
+            0L -> throw CustomJwtException.JwtNotValidateException
+            else -> throw CannotAcquireLockException("Reissue lease lost")
+        }
+    }
+
+    fun deleteSession(id: UserId) {
+        redisTemplate.delete(listOf(generateRefreshTokenKey(id), generateLoginTokenKey(id), graceKey(id)))
     }
 
     fun saveValue(key: String, value: String, expirationTime: Long) {
