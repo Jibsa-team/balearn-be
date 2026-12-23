@@ -12,17 +12,13 @@ class TokenReader(
     private val cookieUtil: CookieUtil,
     private val jwtValidator: JwtValidator
 ) {
-    fun read(request: HttpServletRequest): String {
-        cookieUtil.getCookieValue(request, BalearnConstants.LOGIN_TOKEN)
-            ?.let {
-                jwtValidator.validateLoginToken(it)
-                return it
-            }
-            ?: cookieUtil.getCookieValue(request, BalearnConstants.REFRESH_TOKEN)
-                ?.let {
-                    jwtValidator.validateRefreshToken(it)
-                    return it
-                }
+    class PresentedToken(val value: String, val login: Boolean)
+
+    fun read(request: HttpServletRequest): PresentedToken {
+        val login = cookieUtil.getCookieValue(request, BalearnConstants.LOGIN_TOKEN)
+        val token = login ?: cookieUtil.getCookieValue(request, BalearnConstants.REFRESH_TOKEN)
             ?: throw CustomJwtException.JwtNotFountException
+        jwtValidator.validateReissueToken(token, login != null)
+        return PresentedToken(token, login != null)
     }
 }
