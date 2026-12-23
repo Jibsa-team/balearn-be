@@ -9,8 +9,11 @@ import com.jipsa.balearn.infra.redis.repository.RedisRepository
 import jakarta.servlet.http.Cookie
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.config.AutowireCapableBeanFactory
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.mock.mockito.MockBean
 import org.springframework.dao.CannotAcquireLockException
@@ -35,6 +38,7 @@ class TokenReissueConcurrencyIntegrationTests @Autowired constructor(
     private val redisTemplate: RedisTemplate<String, String>,
     private val generator: JwtGenerator,
     private val properties: JwtProperties,
+    private val beans: AutowireCapableBeanFactory,
     private val mapper: ObjectMapper
 ) {
     @MockBean
@@ -67,18 +71,65 @@ class TokenReissueConcurrencyIntegrationTests @Autowired constructor(
         return service.reissueToken(request, MockHttpServletResponse())
     }
 
-    private fun <T> concurrent(action: () -> T): List<T> {
+    private fun <T> concurrent(action: (Int) -> T): List<T> {
         val pool = Executors.newFixedThreadPool(6)
         val barrier = CyclicBarrier(6)
         return try {
-            List(6) {
+            List(6) { index ->
                 pool.submit<T> {
                     barrier.await(5, TimeUnit.SECONDS)
-                    action()
+                    action(index)
                 }
             }.map { it.get(10, TimeUnit.SECONDS) }
         } finally {
             pool.shutdownNow()
+        }
+    }
+
+    // Both handlers must implement the same policy. This does not simulate an unpatched writer.
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `compatible handlers preserve rotation across handover and failback`(reverse: Boolean) {
+        val peer = beans.createBean(UserService::class.java)
+        val (first, second) = if (reverse) peer to service else service to peer
+        val endpoints = listOf(first, second).map { MockMvcBuilders.standaloneSetup(AuthApi(it)).build() }
+
+        fun exchange(node: Int, token: String): Pair<String, Cookie> {
+            val response = endpoints[node].perform(post("/api/auth/reissue").cookie(Cookie("refreshToken", token)))
+                .andReturn().response
+            assertEquals(200, response.status)
+            val access = mapper.readTree(response.contentAsByteArray).at("/result/accessToken").asText()
+            val cookie = requireNotNull(response.getCookie("refreshToken"))
+            assertTrue(access.isNotBlank() && cookie.isHttpOnly && cookie.path == "/")
+            return access to cookie
+        }
+
+        fun replayOnBoth(token: String, expected: Pair<String, Cookie>) {
+            val (access, cookie) = expected
+            val results = concurrent { exchange(it % 2, token) }
+            assertEquals(6, results.size)
+            assertTrue(results.all { (jwt, next) ->
+                jwt == access && next.value == cookie.value && next.domain == cookie.domain &&
+                    next.secure == cookie.secure && next.getAttribute("SameSite") == cookie.getAttribute("SameSite")
+            })
+            assertTrue(cookie.value != token && redis.getValue(refreshKey) == cookie.value)
+        }
+
+        val issued = exchange(0, original)
+        replayOnBoth(original, issued)
+        val rotated = exchange(1, issued.second.value)
+        replayOnBoth(issued.second.value, rotated)
+        val request = MockHttpServletRequest().apply { addHeader("Authorization", "Bearer ${rotated.first}") }
+        first.logoutUser(MockHttpServletResponse(), request, id)
+        try {
+            for (value in listOf(issued.second.value, rotated.second.value)) {
+                val retry = MockHttpServletRequest().apply { setCookies(Cookie("refreshToken", value)) }
+                assertFailsWith<CustomJwtException.JwtNotValidateException> {
+                    second.reissueToken(retry, MockHttpServletResponse())
+                }
+            }
+        } finally {
+            redis.delete(redis.generateBlackListTokenKey(rotated.first))
         }
     }
 
