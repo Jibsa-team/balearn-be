@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
+
+import transition
 
 ROOT = Path("/opt/balearn/cluster")
 COMPONENTS = ("backend", "frontend")
@@ -39,10 +42,52 @@ def status():
     print(json.dumps(versions), flush=True)
 
 
-def activate(shas):
+def available(shas):
     releases = dict(zip(COMPONENTS, shas, strict=True))
     for component, sha in releases.items():
         run("docker", "image", "inspect", image(component, sha), stdout=subprocess.DEVNULL)
+    return releases
+
+
+BACKEND = "balearn-node-backend-1"
+
+
+def inspect_state(name):
+    result = run("docker", "inspect", "--format", "{{json .State}}", name, capture_output=True)
+    return json.loads(result.stdout)
+
+
+def retire(stop):
+    # The image can run Java as a child of PID 1 (sh). A plain docker stop
+    # would signal only the shell and eventually force-kill the JVM.
+    if stop and inspect_state(BACKEND)["Running"]:
+        run("docker", "update", "--restart=no", BACKEND)
+        signal = """set -eu
+set --
+for proc in /proc/[0-9]*; do
+    if [ "$(cat "$proc/comm" 2>/dev/null)" = java ]; then
+        set -- "$@" "${proc##*/}"
+    fi
+done
+[ "$#" -eq 1 ]
+kill -TERM "$1"
+"""
+        run("docker", "exec", BACKEND, "sh", "-c", signal)
+        for _ in range(75):
+            if not inspect_state(BACKEND)["Running"]:
+                break
+            time.sleep(1)
+    transition.stopped(inspect_state(BACKEND), (0, 143))
+
+
+def resume(shas):
+    activate(shas)
+    # Compose can reuse an already-stopped container during recovery.
+    run("docker", "update", "--restart=unless-stopped", BACKEND)
+
+
+def activate(shas):
+    releases = available(shas)
     run("mountpoint", "-q", "/srv/balearn/media")
     values = {f"BALEARN_{component.upper()}_IMAGE": image(component, sha)
               for component, sha in releases.items()}
@@ -66,6 +111,12 @@ def main():
     elif len(words) == 3 and words[0] == "stage" and words[1] in COMPONENTS and SHA.fullmatch(words[2]):
         run("docker", "load", stdin=sys.stdin.buffer)
         run("docker", "image", "inspect", image(words[1], words[2]), stdout=subprocess.DEVNULL)
+    elif words in (["retire"], ["retired"]):
+        retire(words == ["retire"])
+    elif len(words) == 3 and words[0] == "resume" and all(SHA.fullmatch(word) for word in words[1:]):
+        resume(words[1:])
+    elif len(words) == 3 and words[0] == "available" and all(SHA.fullmatch(word) for word in words[1:]):
+        available(words[1:])
     elif len(words) == 3 and words[0] == "activate" and all(SHA.fullmatch(word) for word in words[1:]):
         activate(words[1:])
     else:

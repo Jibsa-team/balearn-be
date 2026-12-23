@@ -21,6 +21,7 @@ https://hmwg.balearn.o-r.kr:9443 {
         }
     }
     route {
+        import admission.caddy
         log_append request_path {http.request.uri.path}
         log_append request_id {http.request.uuid}
         request_header X-Request-Id {http.request.uuid}
