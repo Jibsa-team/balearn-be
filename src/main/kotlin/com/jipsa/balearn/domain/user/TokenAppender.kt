@@ -13,13 +13,7 @@ class TokenAppender(
     private val jwtProperties: JwtProperties,
     private val cookieUtil: CookieUtil
 ) {
-    fun appendRefreshToken(response: HttpServletResponse, userId: UserId, refreshToken: String) {
-        redisRepository.saveValue(
-            redisRepository.generateRefreshTokenKey(userId),
-            refreshToken,
-            jwtProperties.refreshTokenValidity
-        )
-
+    fun setRefreshCookie(response: HttpServletResponse, refreshToken: String) {
         cookieUtil.addCookie(
             response = response,
             name = BalearnConstants.REFRESH_TOKEN,

@@ -7,11 +7,15 @@ import json
 import os
 from pathlib import Path
 import runpy
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urlsplit
+
+import transition
 
 ROOT = Path("/opt/balearn/cluster")
 SHARED = Path("/opt/balearn/shared")
@@ -22,6 +26,8 @@ HOST = "hmwg.balearn.o-r.kr"
 ORIGIN = f"https://{HOST}:9443"
 EDGE = ["docker", "compose", "--env-file", str(SHARED / ".env"), "-f", str(ROOT / "infra.compose.yml")]
 UPSTREAMS = ROOT / "edge" / "upstreams.caddy"
+ADMISSION = ROOT / "edge" / "admission.caddy"
+HOLD = STATE / "maintenance.json"
 JOURNAL = STATE / "rolling.json"
 FAILED = STATE / "rolling-failed.json"
 
@@ -45,6 +51,35 @@ def ssh(node, *words, **kwargs):
 
 def status(node):
     return json.loads(ssh(node, "status", capture_output=True, text=True).stdout)
+
+
+def drain_edge(recovery):
+    container = run(*EDGE, "ps", "--all", "-q", "edge", capture_output=True, text=True).stdout.strip()
+    if not container or len(container.splitlines()) != 1:
+        raise RuntimeError("Expected one edge container")
+    # Let Docker wait for graceful exit without escalating to SIGKILL.
+    # A client timeout must leave the transition pending for inspection.
+    run("docker", "stop", "--timeout", "-1", container)
+    result = run("docker", "inspect", "--format", "{{json .State}}", container, capture_output=True)
+    if recovery:
+        transition.inactive(json.loads(result.stdout))
+    else:
+        transition.stopped(json.loads(result.stdout), (0,))
+    run(*EDGE, "start", "edge")
+    for _ in range(20):
+        try:
+            if edge_status("/") == 503:
+                return
+        except subprocess.SubprocessError:
+            pass
+        time.sleep(1)
+    raise RuntimeError("Maintenance listener not ready")
+
+
+def edge_status(path):
+    ip = os.environ["BALEARN_EDGE_IP"]
+    return int(run("curl", "-sS", "--max-time", "4", "--connect-to", f"{HOST}:{urlsplit(ORIGIN).port}:{ip}:443",
+                   "-o", "/dev/null", "-w", "%{http_code}", ORIGIN + path, capture_output=True).stdout)
 
 
 def route(nodes):
@@ -159,15 +194,38 @@ def recover(previous):
     JOURNAL.unlink()
 
 
+def check_interlock(prepare_only):
+    if ADMISSION.read_text() != transition.OPEN:
+        raise RuntimeError("Maintenance gate closed")
+    if HOLD.exists() and (not prepare_only or JOURNAL.exists()):
+        raise RuntimeError("Maintenance interlock held")
+
+
+def interrupt_transition(signum, frame):
+    raise InterruptedError("Maintenance interrupted")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--prepare-only", action="store_true", help="stage images without changing traffic")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--hold", action="store_true")
+    mode.add_argument("--cutover", metavar="BACKEND_SHA")
+    mode.add_argument("--restore", action="store_true")
+    mode.add_argument("--prepare-only", action="store_true", help="stage images without changing traffic")
     args = parser.parse_args()
     if socket.gethostname().split(".")[0] != "balearn-infra":
         raise RuntimeError("Rollout belongs on the Balearn infrastructure VM")
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE / "rolling.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if args.hold or args.cutover is not None or args.restore:
+            previous_handler = signal.signal(signal.SIGTERM, interrupt_transition)
+            try:
+                transition.transition(sys.modules[__name__], hold=args.hold, target=args.cutover, restore=args.restore)
+            finally:
+                signal.signal(signal.SIGTERM, previous_handler)
+            return
+        check_interlock(args.prepare_only)
         if JOURNAL.exists():
             recover(json.loads(JOURNAL.read_text()))
             return
@@ -176,6 +234,10 @@ def main():
         candidate = {component: result[0] for component, result in results.items()}
         assets = {component: result[1] for component, result in results.items()}
         if args.prepare_only:
+            if HOLD.exists():
+                state = json.loads(HOLD.read_text())
+                if state["phase"] != "held" or state["old"]["frontend"] != candidate["frontend"]:
+                    raise RuntimeError("Only a backend-only transition may be staged")
             if not all(assets.values()):
                 raise RuntimeError("Both production images must be ready")
             stage_images(candidate, assets, release_tools)

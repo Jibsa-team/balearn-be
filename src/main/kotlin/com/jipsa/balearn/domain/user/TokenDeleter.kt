@@ -11,13 +11,13 @@ class TokenDeleter(
     private val redisRepository: RedisRepository,
     private val cookieUtil: CookieUtil
 ) {
-    fun deleteLoginToken(response: HttpServletResponse, userId: UserId) {
-        redisRepository.delete(redisRepository.generateLoginTokenKey(userId))
+    fun clearLoginCookie(response: HttpServletResponse) {
         cookieUtil.deleteCookie(response, BalearnConstants.LOGIN_TOKEN)
     }
 
-    fun deleteRefreshToken(response: HttpServletResponse, userId: UserId) {
-        redisRepository.delete(redisRepository.generateRefreshTokenKey(userId))
+    fun deleteSession(response: HttpServletResponse, userId: UserId) {
+        redisRepository.deleteSession(userId)
         cookieUtil.deleteCookie(response, BalearnConstants.REFRESH_TOKEN)
+        clearLoginCookie(response)
     }
 }
