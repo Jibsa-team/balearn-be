@@ -261,6 +261,20 @@ class RedisRepository(
         operationZSet.removeRange(key, start, end)
     }
 
+    // A delayed invalidation must not delete a new membership after rejoining.
+    private val invalidateMembership = DefaultRedisScript(
+        """
+        redis.call('DEL', KEYS[1])
+        redis.call('SREM', KEYS[2], ARGV[1])
+        redis.call('SREM', KEYS[3], ARGV[1])
+        if redis.call('GET', KEYS[4]) == ARGV[1] then
+            redis.call('DEL', KEYS[4])
+        end
+        return 1
+        """.trimIndent(),
+        Long::class.javaObjectType
+    )
+
     fun cacheTeamUser(teamUser: TeamUser) {
         val teamUserJson = objectMapper.writeValueAsString(teamUser)
         operationValue.set(generateTeamUserDataKey(teamUser.id.value), teamUserJson, Duration.ofDays(1))
@@ -268,7 +282,8 @@ class RedisRepository(
         operationSet.add(generateTeamUserIdByTeamIdKey(teamUser.team.id.value), teamUser.id.value.toString())
         operationValue.set(
             generateTeamUserIdByTeamIdAndUserIdKey(teamUser.team.id.value, teamUser.user.id.value),
-            teamUser.id.value.toString()
+            teamUser.id.value.toString(),
+            Duration.ofDays(1)
         )
     }
 
@@ -303,10 +318,16 @@ class RedisRepository(
         val id = teamUser.id.value
         val userId = teamUser.user.id.value
         val teamId = teamUser.team.id.value
-        redisTemplate.delete(generateTeamUserDataKey(id))
-        operationSet.remove(generateTeamUserIdByUserIdKey(userId), id.toString())
-        operationSet.remove(generateTeamUserIdByTeamIdKey(teamId), id.toString())
-        redisTemplate.delete(generateTeamUserIdByTeamIdAndUserIdKey(teamId, userId))
+        redisTemplate.execute(
+            invalidateMembership,
+            listOf(
+                generateTeamUserDataKey(id),
+                generateTeamUserIdByUserIdKey(userId),
+                generateTeamUserIdByTeamIdKey(teamId),
+                generateTeamUserIdByTeamIdAndUserIdKey(teamId, userId)
+            ),
+            id.toString()
+        )
     }
 
     fun updateTeamUserCache(teamUser: TeamUser) {

@@ -8,6 +8,7 @@ import com.jipsa.balearn.domain.team.TeamId
 import com.jipsa.balearn.domain.team.TeamReader
 import com.jipsa.balearn.domain.team_user.TeamUser
 import com.jipsa.balearn.domain.team_user.TeamUserReader
+import com.jipsa.balearn.domain.team_user.TeamUserRole
 import com.jipsa.balearn.domain.team_user.TeamUserValidator
 import com.jipsa.balearn.domain.user.User
 import org.springframework.data.domain.Pageable
@@ -63,9 +64,8 @@ class LearningFileService(
     fun deleteLearningFile(learningFileId: LearningFileId, user: User) {
         val learningFile = learningFileReader.read(learningFileId)
 
-        try {
-            teamUserValidator.validLeader(learningFile.team.id, user.id)
-        } catch (e: Exception) {
+        val member = teamUserValidator.validTeamUserForUpdate(learningFile.team.id, user.id)
+        if (member.profile.role == TeamUserRole.MEMBER) {
             learningFile.isCreator(user.id)
         }
 

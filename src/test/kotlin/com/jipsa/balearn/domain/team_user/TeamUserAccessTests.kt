@@ -24,7 +24,7 @@ class TeamUserAccessTests {
     private val deleter = mock(TeamUserDeleter::class.java)
     private val service = TeamUserService(
         TeamUserReader(membershipRepository, cache),
-        TeamUserValidator(membershipRepository, cache),
+        TeamUserValidator(membershipRepository),
         updater,
         mock(TeamUserImageAppender::class.java),
         deleter
@@ -38,7 +38,8 @@ class TeamUserAccessTests {
     fun `the team owner can read a member from their own team`() {
         val ownerMembership = membership(1, teamId, owner, TeamUserRole.OWNER)
         val target = membership(2, teamId, member, TeamUserRole.MEMBER)
-        `when`(membershipRepository.existsByTeamIdAndUserId(teamId, owner.id)).thenReturn(true)
+        `when`(membershipRepository.findByTeamIdAndUserId(teamId, owner.id))
+            .thenReturn(membership(1, teamId, owner, TeamUserRole.OWNER))
         `when`(membershipRepository.findById(target.id)).thenReturn(target)
 
         assertSame(target, service.readTeamUser(teamId, ownerMembership.user.id, target.id))
@@ -47,7 +48,8 @@ class TeamUserAccessTests {
     @Test
     fun `a membership lookup only returns members of the requested team`() {
         val target = membership(2, TeamId(2), member, TeamUserRole.MEMBER)
-        `when`(membershipRepository.existsByTeamIdAndUserId(teamId, owner.id)).thenReturn(true)
+        `when`(membershipRepository.findByTeamIdAndUserId(teamId, owner.id))
+            .thenReturn(membership(1, teamId, owner, TeamUserRole.OWNER))
         `when`(membershipRepository.findById(target.id)).thenReturn(target)
 
         assertFailsWith<CustomTeamUserException.TeamUserNotFoundException> {
