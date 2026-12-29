@@ -3,34 +3,31 @@ package com.jipsa.balearn.domain.team_user
 import com.jipsa.balearn.domain.team.TeamId
 import com.jipsa.balearn.domain.team_user.exception.CustomTeamUserException
 import com.jipsa.balearn.domain.user.UserId
-import com.jipsa.balearn.infra.redis.repository.RedisRepository
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 
 @Component
 class TeamUserValidator(
-    private val teamUserRepository: TeamUserRepository,
-    private val redisRepository: RedisRepository
+    private val teamUserRepository: TeamUserRepository
 ) {
     fun isExistTeamUser(teamId: TeamId, userId: UserId) {
-        if (redisRepository.getTeamUserByTeamIdAndUserId(
-                teamId,
-                userId
-            ) != null || teamUserRepository.existsByTeamIdAndUserId(teamId, userId)
-        ) {
+        if (teamUserRepository.existsByTeamIdAndUserId(teamId, userId)) {
             throw CustomTeamUserException.TeamUserAlreadyExistException
         }
     }
 
+    @Transactional(readOnly = true)
     fun validTeamUser(teamId: TeamId, userId: UserId) {
-        if (redisRepository.getTeamUserByTeamIdAndUserId(
-                teamId,
-                userId
-            ) == null && !teamUserRepository.existsByTeamIdAndUserId(teamId, userId)
-        ) {
-            throw CustomTeamUserException.TeamUserNotValidException
-        }
+        requireActive(teamUserRepository.findByTeamIdAndUserId(teamId, userId))
     }
+
+    @Transactional
+    fun validTeamUserForUpdate(teamId: TeamId, userId: UserId): TeamUser =
+        requireActive(teamUserRepository.findForUpdate(teamId, userId))
+
+    private fun requireActive(member: TeamUser?): TeamUser =
+        member?.takeUnless { it.profile.role == TeamUserRole.EX_MEMBER }
+            ?: throw CustomTeamUserException.TeamUserNotValidException
 
     @Transactional(readOnly = true)
     fun validLeader(teamId: TeamId, userId: UserId) {

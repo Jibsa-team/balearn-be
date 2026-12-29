@@ -22,14 +22,20 @@ import com.jipsa.balearn.domain.team_user.TeamUserRole
 import com.jipsa.balearn.domain.user.AuthProvider
 import com.jipsa.balearn.domain.user.User
 import com.jipsa.balearn.infra.gcs.GcsMediaStorage
+import com.jipsa.balearn.infra.jwt.JwtGenerator
 import com.jipsa.balearn.infra.storage.LocalMediaStorage
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.transaction.support.TransactionTemplate
 import java.io.IOException
 import java.io.InputStream
@@ -45,11 +51,14 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@AutoConfigureMockMvc
 @SpringBootTest(properties = ["balearn.storage.cleanup-interval-ms=3600000"])
 class LearningFileCleanupIntegrationTests @Autowired constructor(
     private val entityManager: EntityManager,
     private val transaction: TransactionTemplate,
     private val teams: TeamService,
+    private val mvc: MockMvc,
+    private val generator: JwtGenerator,
     private val teamReader: TeamReader,
     private val learningFiles: LearningFileService,
     private val files: LearningFileJpaRepository,
@@ -194,6 +203,46 @@ class LearningFileCleanupIntegrationTests @Autowired constructor(
         verify(storage).delete(BlobId.of("public-qa", legacyKey))
         assertFalse(jobs.existsById(first.id))
         assertFalse(jobs.existsById(second.id))
+    }
+
+    @Test
+    fun formerAuthorsCannotDownloadOrDeleteTheirFiles() = withTeam { team ->
+        withTeam { other ->
+            val author = other.owner
+            val authorAuth = "Bearer " + generator.generateAccessToken(author)
+            val ownerAuth = "Bearer " + generator.generateAccessToken(team.owner)
+            val teamPath = "/api/team/${team.id.value}"
+            for (leave in listOf(true, false)) {
+                val membership = requireNotNull(transaction.execute {
+                    TeamUserEntity(0, TeamUserProfileVO("Author", "/Avatar.png", TeamUserRole.MEMBER),
+                        entityManager.find(TeamEntity::class.java, team.id.value),
+                        entityManager.find(UserEntity::class.java, author.id.value))
+                        .also(entityManager::persist).toDomain()
+                })
+                val fixture = team.copy(owner = author)
+                val active = upload(fixture)
+                val retained = upload(fixture)
+                // Service tests have no authenticated request for JPA auditing.
+                for (file in listOf(active, retained)) {
+                    assertEquals(1, jdbc.update("UPDATE learning_files SET created_by = ? WHERE id = ?", author.id.value, file.id))
+                }
+                val path = "/api/file/${retained.id}"
+                mvc.perform(delete("/api/file/${active.id}").header("Authorization", authorAuth))
+                    .andExpect(status().isOk)
+                assertFalse(files.existsById(active.id))
+                val removal = if (leave) delete("$teamPath/me").header("Authorization", authorAuth)
+                    else delete("$teamPath/user/${membership.id.value}").header("Authorization", ownerAuth)
+                mvc.perform(removal).andExpect(status().isOk)
+                mvc.perform(get("$path/download").header("Authorization", authorAuth))
+                    .andExpect(status().isForbidden)
+                mvc.perform(delete(path).header("Authorization", authorAuth))
+                    .andExpect(status().isForbidden)
+                assertTrue(files.existsById(retained.id))
+                assertTrue(present(retained))
+                assertFalse(jobs.existsById(retained.id))
+                mvc.perform(delete(path).header("Authorization", ownerAuth)).andExpect(status().isOk)
+            }
+        }
     }
 
     private fun workerWith(delete: (String) -> Boolean): LearningFileCleanupWorker {

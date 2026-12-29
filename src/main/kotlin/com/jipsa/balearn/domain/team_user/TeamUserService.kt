@@ -58,8 +58,16 @@ class TeamUserService(
 
     @Transactional
     fun deleteTeamUser(userId: UserId, teamId: TeamId, teamUserId: TeamUserId) {
-        readOperatorForUpdate(teamId, userId).isLeader()
-        deleteUnlessOwner(teamUserReader.readForUpdate(teamId, teamUserId))
+        val operator = readOperatorForUpdate(teamId, userId)
+        val role = operator.profile.role
+        if (operator.id == teamUserId || (role != TeamUserRole.OWNER && role != TeamUserRole.LEADER)) {
+            throw CustomTeamUserException.TeamUserPermissionDeniedException
+        }
+        val target = readAssignableMemberForUpdate(teamId, teamUserId)
+        if (role == TeamUserRole.LEADER && target.profile.role != TeamUserRole.MEMBER) {
+            throw CustomTeamUserException.TeamUserPermissionDeniedException
+        }
+        teamUserDeleter.delete(target)
     }
 
     private fun readOperatorForUpdate(teamId: TeamId, userId: UserId): TeamUser =
