@@ -7,9 +7,12 @@ import com.jipsa.balearn.domain.team.*
 import com.jipsa.balearn.domain.team_user.*
 import com.jipsa.balearn.domain.team_user.exception.CustomTeamUserException
 import com.jipsa.balearn.domain.user.*
+import com.jipsa.balearn.domain.user.exception.CustomUserException
 import com.jipsa.balearn.infra.redis.ChatPublisher
 import com.jipsa.balearn.database.chat.repository.ChatMembershipStore
 import org.mockito.Mockito.*
+import org.springframework.messaging.simp.stomp.StompCommand
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -25,6 +28,38 @@ class ChatSendTests {
     ))
     private val user = User(UserId(2), UserProfile("Member", "member@example.test"), UserProvider(AuthProvider.KAKAO, "test"))
     private val team = Team(TeamId(7), TeamInfo("Team", "Test team"))
+
+    private fun authenticatedHeaders() = StompHeaderAccessor.create(StompCommand.SEND).also { headers ->
+        headers.sessionAttributes = mutableMapOf<String, Any>("user" to user)
+    }
+
+    @Test
+    fun stompSkipsServiceForEmptyAndWhitespaceMessages() {
+        val service = mock(ChatService::class.java)
+        val controller = ChatApi(service)
+        for (message in listOf("", "   ", " \t\n", "\u3000")) {
+            controller.sendChatMessage(ChatRequest(message), team.id.value, authenticatedHeaders())
+        }
+        verifyNoInteractions(service)
+    }
+
+    @Test
+    fun stompPreservesMessageWhitespace() {
+        val service = mock(ChatService::class.java)
+        val message = "  hello  world\t\n"
+        ChatApi(service).sendChatMessage(ChatRequest(message), team.id.value, authenticatedHeaders())
+        verify(service).sendChat(team.id, message, user)
+        verifyNoMoreInteractions(service)
+    }
+
+    @Test
+    fun stompRequiresAuthenticationBeforeCheckingWhitespace() {
+        val headers = StompHeaderAccessor.create(StompCommand.SEND)
+        assertFailsWith<CustomUserException.UserNotAuthenticatedException> {
+            api.sendChatMessage(ChatRequest(" "), team.id.value, headers)
+        }
+        verifyNoInteractions(members, publisher, appender, notifications)
+    }
 
     @Test
     fun formerMemberCannotSend() {
