@@ -75,6 +75,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Run chat-load driver unit tests
+        run: docker run --rm --network none -v "$PWD:/app:ro" -w /app node:22-bookworm-slim node --test qa/chat-load/delivery.test.mjs qa/chat-load/stomp.test.mjs
       - name: Test Spring with isolated data services
         env:
           MYSQL_SERVICE: ${{ job.services.mysql.id }}
