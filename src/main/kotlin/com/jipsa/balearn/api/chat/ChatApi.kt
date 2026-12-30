@@ -37,6 +37,7 @@ class ChatApi(
         val user = sessionAttributes?.get("user") as? User
             ?: throw CustomUserException.UserNotAuthenticatedException
 
+        if (request.message.isBlank()) return
         chatService.sendChat(TeamId(teamId), request.message, user)
     }
 
